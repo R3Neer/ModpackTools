@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -77,6 +78,19 @@ def verify(exe, root, supplied_tool, contracts):
         subprocess.run([contracts, "--verify-project-creation"], check=True, timeout=90)
         for suite in ("build", "artifact-freshness", "content-operations", "content-pinning", "removal"):
             subprocess.run([contracts, f"--verify-{suite}", tool], check=True, timeout=180)
+
+    # A user can approve just the missing root without installing anything.
+    # The combined doctor receipt must report that independent configuration write.
+    interactive = dict(env, TERM="xterm-256color", MODPACKTOOLS_CONFIG_HOME=str(root / "doctor settings"))
+    for key in ("CI", "GITHUB_ACTIONS"):
+        interactive.pop(key, None)
+    subprocess.run([exe, "config", "set", "packwiz", tool], env=interactive, capture_output=True, check=True, timeout=30)
+    receipt = interact([exe, "--human", "--json", "--color=never", "doctor", "--fix"], interactive,
+                       [("Configure the modpack project root", "yes"), ("Existing project root", str(packs))], 0)
+    plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|[\r\n]", "", receipt)
+    for field in ('"applied":true', '"preview":false', '"configuration_updated":true', '"packwiz_installed":false'):
+        assert field in plain, receipt
+    assert "Saved project root." in receipt and "Saved Packwiz configuration." not in receipt, receipt
 
     invoke("project", "register", "test", "--path", project)
     projects = invoke("project", "list")["data"]["projects"]["items"]

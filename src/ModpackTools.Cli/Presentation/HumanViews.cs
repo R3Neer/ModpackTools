@@ -156,7 +156,8 @@ internal static class HumanViews
         {
             if (repair.PackwizInstalled)
                 yield return new Success($"Installed verified Packwiz at {Line(repair.PackwizPath)}.");
-            if (repair.ConfigurationUpdated) yield return new Success("Saved Packwiz configuration.");
+            if (repair.ConfigurationUpdated)
+                yield return new Success(repair.PackwizPath is null ? "Saved project root." : "Saved Packwiz configuration.");
             if (repair.Project is { } project)
             {
                 if (project.Changes.IsEmpty) yield return new Info("No repairable project changes are required.");

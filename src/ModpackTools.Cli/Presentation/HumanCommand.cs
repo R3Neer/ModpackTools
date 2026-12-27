@@ -93,15 +93,27 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
         {
             check = await Execute(Approved(environment, null));
             if (check.View?.Value is DoctorView { Repair.Diagnostics.IsEmpty: false }) return check;
-            terminal.Show([new Success("Verified Packwiz is ready for project checks.")]);
         }
 
         if (check.View?.Value is not DoctorView { Repair: { } environmentRepair } environmentView)
             throw new InvalidOperationException("The environment inspection did not return a repair plan.");
         try
         {
-            var final = environmentView.Report.Failures > 0
-                ? await ReportAsync(preview) : await RepairProjectAsync(request, preview, dryRun);
+            if (environmentRepair.Applied)
+                terminal.Show([new Success("Verified Packwiz is ready for project checks.")]);
+            bool ready = environmentView.Report.Failures == 0;
+            if (ready && !HasProjectRoot())
+            {
+                var saved = dryRun || request.Has("--yes") ? null : await OfferRootAsync(preview);
+                ready = saved is not null;
+                if (saved is not null)
+                {
+                    // This is a separate commit. Preserve it if the next check fails or is cancelled.
+                    environmentRepair = environmentRepair with { ConfigurationUpdated = true };
+                    terminal.Show(saved);
+                }
+            }
+            var final = ready ? await RepairProjectAsync(request, preview, dryRun) : await ReportAsync(preview);
             if (final.View?.Value is not DoctorView report)
                 throw new InvalidOperationException("Missing project report.");
             return DoctorResponse.Complete(request, report, environmentRepair);
@@ -119,20 +131,26 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
         }
     }
 
-    private async Task<CommandResult> RepairProjectAsync(CommandInvocation request, CommandInvocation preview, bool dryRun)
+    private static bool HasProjectRoot()
     {
-        try { _ = ConfigurationReader.ReadRoot(ToolPaths.ConfigurationHome); }
+        try { _ = ConfigurationReader.ReadRoot(ToolPaths.ConfigurationHome); return true; }
         catch (DomainException error) when (error.Id is "ModpackTools.Configuration.MissingRoot" or "ModpackTools.Configuration.RootNotFound")
         {
-            if (dryRun || request.Has("--yes") || !await terminal.ConfirmAsync("Configure the modpack project root now?", true, token))
-                return await ReportAsync(preview);
-            var root = await terminal.ReadAsync("Existing project root directory", token);
-            if (string.IsNullOrWhiteSpace(root)) return await ReportAsync(preview);
-            var saved = await Execute(preview with { Name = "config", Arguments = ["set", "root", root],
-                Options = preview.Options with { Project = null } });
-            terminal.Show(saved);
+            return false;
         }
+    }
 
+    private async Task<CommandResult?> OfferRootAsync(CommandInvocation preview)
+    {
+        if (!await terminal.ConfirmAsync("Configure the modpack project root now?", true, token)) return null;
+        var root = await terminal.ReadAsync("Existing project root directory", token);
+        if (string.IsNullOrWhiteSpace(root)) return null;
+        return await Execute(preview with { Name = "config", Arguments = ["set", "root", root],
+            Options = preview.Options with { Project = null } });
+    }
+
+    private async Task<CommandResult> RepairProjectAsync(CommandInvocation request, CommandInvocation preview, bool dryRun)
+    {
         if (string.IsNullOrWhiteSpace(request.ActiveProject) && request.Options.Project is null)
             return await ReportAsync(preview);
 
