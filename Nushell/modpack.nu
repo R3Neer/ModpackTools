@@ -1,5 +1,5 @@
 const MODULE_DIR = path self .
-const CORE = ($MODULE_DIR | path dirname | path join 'modpacktools.exe')
+const CORE = ($MODULE_DIR | path dirname | path join 'modpacktools')
 use ./Native-Presentation.nu
 
 def field [value: any, name: string, default_value: any = null] {
@@ -51,7 +51,8 @@ def native-executable [] {
     if ($configured | describe) != 'string' {
         error make {msg: 'MODPACKTOOLS_CORE_PATH must be a path string.'}
     }
-    let executable = if $configured == '' {$CORE} else {$configured}
+    let default_core = if $nu.os-info.name == 'windows' {$'($CORE).exe'} else {$CORE}
+    let executable = if $configured == '' {$default_core} else {$configured}
     if not ($executable | path exists) or ($executable | path type) != 'file' {
         error make {msg: $'ModpackTools native executable is missing: ($executable). Reinstall a complete native package or correct MODPACKTOOLS_CORE_PATH.'}
     }

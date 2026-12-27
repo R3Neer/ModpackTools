@@ -17,7 +17,10 @@ internal static class NativeRetirementCensus
     internal static NativeNuObservation Observe(string executable)
     {
         var result = ImmutableArray.CreateBuilder<NativeNuProcess>();
-        var names = new[] { "nu", Path.GetFileNameWithoutExtension(executable) }.Distinct(StringComparer.OrdinalIgnoreCase);
+        // The generated Nu module can also be used with a shell installed after setup.
+        var configuredName = Path.GetFileNameWithoutExtension(executable);
+        var names = string.IsNullOrEmpty(configuredName) || configuredName.Equals("nu", StringComparison.OrdinalIgnoreCase)
+            ? ["nu"] : new[] { "nu", configuredName };
         try
         {
             foreach (var name in names)
@@ -89,7 +92,7 @@ internal static class NativeRetirementCensus
     internal static byte[] ReadOwned(string path, int maximum)
     {
         WindowsProjectIdentity.GuardAncestors(path);
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var input = TransactionFiles.OpenRead(path);
         WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, maximum, path, defaultStreamOnly: true);
         if (input.Length > maximum) throw new IOException("Managed metadata exceeds its byte quota: " + path);
         var bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes); return bytes;

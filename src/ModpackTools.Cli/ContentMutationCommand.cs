@@ -11,7 +11,7 @@ namespace ModpackTools.Cli;
 
 internal static class ContentMutationCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         var request = Parse(arguments);
@@ -19,17 +19,12 @@ internal static class ContentMutationCommand
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effectiveId);
         // Advanced host bootstrap namespace, kept stable across configuration/cache
         // relocations. Installed launchers will retain this value across updates.
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new TransactionResponse(command, arguments, request.DryRun, project.Root);
-        var result = await ContentOperation.ExecuteAsync(project, request, configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
+        var result = await ContentOperation.ExecuteAsync(project, request, configurationDirectory, state, DateTimeOffset.UtcNow,
             ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: includePresentation ? output.PrepareContentAsync : output.PrepareAsync<ContentPlan>).ConfigureAwait(false);
-        output.Write(result);
-        PackwizObservation ResolveTool()
-        {
-            var configured = ConfigurationReader.ReadPackwizPath(configurationDirectory);
-            return PackwizRefresh.Resolve(configured, Environment.GetEnvironmentVariable("PATH"), Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
-        }
+        return output.Finish(result);
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 
     internal static ContentOperationRequest Parse(string[] arguments)

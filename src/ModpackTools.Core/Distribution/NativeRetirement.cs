@@ -23,7 +23,7 @@ public static class NativeRetirement
         CancellationToken cancellation = default, Action<NativePackageProgress>? progress = null)
     {
         root = FileTreeTransaction.CanonicalFutureDirectory(root); stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-        if (root.Equals(stateDirectory, StringComparison.OrdinalIgnoreCase) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
+        if (root.Equals(stateDirectory, HostPlatform.PathComparison) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
             throw Error("UnsafeState", "Application and recovery-state directories must be separate trees", stateDirectory);
         await using var admission = await NativeInstallationRoot.AcquireAsync(root).ConfigureAwait(false);
         using var versionsOwner = WindowsProjectIdentity.Open(Path.Combine(root, "versions")); versionsOwner.AssertDefaultStreamOnly();
@@ -171,7 +171,7 @@ public static class NativeRetirement
         var manifest = NativePackageManifest.Read(Convert.FromBase64String(journal.Manifest)); var bytes = manifest.ToBytes();
         var known = manifest.Files.Append(new NativePackageFile("package.json", bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)))).ToDictionary(value => value.Path, StringComparer.Ordinal);
         var originalRoot = Path.Combine(Path.GetDirectoryName(directory)!, journal.Version.BuildId);
-        var directories = journal.Directories.ToDictionary(value => Path.GetRelativePath(originalRoot, value.CanonicalRoot).Replace('\\', '/'), StringComparer.Ordinal);
+        var directories = journal.Directories.ToDictionary(value => Path.GetRelativePath(originalRoot, value.CanonicalRoot).Replace(Path.DirectorySeparatorChar, '/'), StringComparer.Ordinal);
         var files = new List<string>(); var seenDirectories = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Stack<string>(); pending.Push(directory);
         while (pending.TryPop(out var current))
@@ -180,7 +180,7 @@ public static class NativeRetirement
             foreach (var path in Directory.EnumerateFileSystemEntries(current))
             {
                 cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
-                var relative = Path.GetRelativePath(directory, path).Replace('\\', '/');
+                var relative = Path.GetRelativePath(directory, path).Replace(Path.DirectorySeparatorChar, '/');
                 if (Directory.Exists(path))
                 {
                     if (!directories.TryGetValue(relative, out var child) || WindowsProjectIdentity.Inspect(path).FileIdentity != child.FileIdentity)

@@ -39,7 +39,7 @@ public static class DoctorRepair
             var tool = Resolve();
             if (request.Scope != DoctorRepairScope.Project && !tool.Available && request.Apply && !request.DryRun)
             {
-                var futurePath = Path.Combine(configurationDirectory, "tools", "packwiz", DependencyPackage.Packwiz.Version, "packwiz.exe");
+                var futurePath = PackwizRefresh.ManagedPath(configurationDirectory);
                 if (prepareOutput is not null) await prepareOutput(new(true, true, futurePath, null, []), cancellation).ConfigureAwait(false);
                 var acquired = await ManagedPackwiz.InstallAsync(configurationDirectory, stateDirectory, temporaryParent,
                     nativeHost, cancellation: cancellation).ConfigureAwait(false);
@@ -85,8 +85,6 @@ public static class DoctorRepair
         }
         return new(installed, configured, installedPath, repaired, diagnostics.ToImmutable());
 
-        PackwizObservation Resolve() => observedTool ??= PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory),
-            Environment.GetEnvironmentVariable("PATH"), Path.Combine(configurationDirectory, "tools", "packwiz",
-                DependencyPackage.Packwiz.Version, "packwiz.exe"), DependencyPackage.Packwiz.Version);
+        PackwizObservation Resolve() => observedTool ??= PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 }

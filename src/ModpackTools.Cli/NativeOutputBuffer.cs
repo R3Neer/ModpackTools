@@ -4,6 +4,9 @@ namespace ModpackTools.Cli;
 
 internal sealed class NativeOutputBuffer(string operation, string hint) : MemoryStream
 {
+    // A MemoryStream owns a non-pooled array. The bounded slice stays valid after disposal.
+    internal CommandResult Finish(ResultView? view) => new(GetBuffer().AsMemory(0, checked((int)Length)), view);
+
     private void Guard(int count)
     { if (count > 64L * 1024 * 1024 - Length) throw new DomainException("Core.OutputLimit", operation + " output exceeds64MiB", hint, "LimitsExceeded"); }
     public override void Write(byte[] buffer, int offset, int count) { Guard(count); base.Write(buffer, offset, count); }

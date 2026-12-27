@@ -11,7 +11,7 @@ internal static class SearchCommand
 {
     private const string Usage = "modpack content search <query> [--type <type>] [--limit <1-50>]";
 
-    public static async Task RunAsync(string command, string[] arguments, string? projectId, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? projectId, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -54,6 +54,6 @@ internal static class SearchCommand
         using var output = new NativeOutputBuffer("Search results", "use a smaller search result limit");
         using (var writer = new Utf8JsonWriter(output)) JsonSerializer.Serialize(writer, envelope, WireJsonContext.Default.SearchEnvelope);
         cancellation.ThrowIfCancellationRequested();
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(envelope.Data.Search);
     }
 }

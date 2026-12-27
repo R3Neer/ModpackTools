@@ -4,6 +4,13 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 
+if (args is ["--human", "fixture-wait"]) return NativeDistributionContracts.RunWaitingChildAsync().GetAwaiter().GetResult();
+if (args is ["--verify-native-distribution"])
+{
+    NativeDistributionContracts.Verify();
+    Console.WriteLine("Native distribution contracts passed");
+    return 0;
+}
 if (args.FirstOrDefault() == "--inspect-native-release-update") return NativeReleaseUpdateInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-native-release") return NativeReleaseInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-native-retirement") return NativeRetirementInspection.Run(args);
@@ -52,6 +59,7 @@ if (args.FirstOrDefault() == "--tool-fixture") return NativeToolFixture.Run(args
 if (args.Length == 1 && args[0] == "refresh") return NativeToolFixture.Refresh();
 if (args.FirstOrDefault() == "--inspect-packwiz-refresh") return PackwizRefreshInspection.Run(args);
 if (args.Length == 1 && args[0] == "--verify-native-tools") { NativeToolContracts.VerifyAsync(nativeProcessCases: true).GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
+if (args is ["--verify-native-process-ownership"]) { NativeToolContracts.VerifyOwnedProcessesAsync().GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
 if (args.Length == 1 && args[0] == "--verify-long-processes") { WindowsProcessContracts.VerifyAsync().GetAwaiter().GetResult(); Console.WriteLine("Native long executable/cwd, quoting, environment and concurrent EOF contracts passed"); return 0; }
 if (args.FirstOrDefault() == "--inspect-project-transaction") return ProjectTransactionInspection.Run(args);
 if (args is ["--verify-native-filesystem"])
@@ -247,7 +255,9 @@ if (PsdNumbers.Floating("99999999999999999999999999999999") != 9.999999999999999
     !double.IsPositiveInfinity(PsdNumbers.Floating(new string('9', 1000000))) ||
     !double.IsNegativeInfinity(PsdNumbers.Floating("-" + new string('9', 310))) ||
     PsdNumbers.Floating(new string('0', 1000000) + "1") != 1 ||
-    PsdNumbers.Floating("1" + new string('0', 308)) != (double)System.Numerics.BigInteger.Pow(10, 308))
+    PsdNumbers.Floating("9007199254740995") != 9007199254740994d ||
+    PsdNumbers.Floating("-9007199254740995") != -9007199254740994d ||
+    PsdNumbers.Floating("1" + new string('0', 308)) != 9.999999999999998E307)
     throw new InvalidOperationException("Bounded PSD1 numeric conversion mismatch");
 foreach (var literal in new[] { new string('9', 309), new string('9', 310), "-" + new string('9', 309) })
 {

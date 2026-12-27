@@ -9,7 +9,7 @@ namespace ModpackTools.Cli;
 
 internal static class RemovalCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, bool includePresentation = false, string? reviewToken = null)
     {
         var values = new List<string>(); var options = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -42,9 +42,8 @@ internal static class RemovalCommand
         var selectors = BatchSelectorResolver.ResolveFromDirectory([.. values], configurationDirectory, project.Id, now, new(kinds));
         selectors = RemovalSelector.Resolve(InventoryReader.Read(project), selectors, type);
         var planning = new RemovalPlanRequest(selectors, type, options.ContainsKey("cascade"), options.ContainsKey("autoremove"), options.ContainsKey("strict"));
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
-        state = Path.GetFullPath(state); var dryRun = options.ContainsKey("dry-run");
+        var state = ToolPaths.StateHome;
+        var dryRun = options.ContainsKey("dry-run");
         using var previewOutput = new TransactionResponse(command, arguments, dryRun, project.Root, isPreview: !dryRun);
         var preview = await RemovalOperation.ExecuteAsync(project, new(planning, true), configurationDirectory, state, now, ResolveTool, Environment.ProcessPath!,
             cancellation: cancellation, prepareOutput: includePresentation ? previewOutput.PrepareRemovalAsync : previewOutput.PrepareAsync<RemovalPlan>).ConfigureAwait(false);
@@ -52,13 +51,12 @@ internal static class RemovalCommand
             RemovalPresentation.From(new(preview.Result, preview.Changes, preview.Expectation)).AssertReviewed(reviewToken);
         // Machine mode never reads terminal input. Explicit --yes authorizes the
         // reviewed, source-bound application; otherwise return its safe preview.
-        if (dryRun || preview.Changes.IsEmpty || !options.ContainsKey("yes")) { previewOutput.Write(preview); return; }
+        if (dryRun || preview.Changes.IsEmpty || !options.ContainsKey("yes")) return previewOutput.Finish(preview);
         using var output = new TransactionResponse(command, arguments, false, project.Root);
         var result = await RemovalOperation.ExecuteAsync(project, new(planning), configurationDirectory, state, now, ResolveTool, Environment.ProcessPath!,
             expected: preview.Expectation, cancellation: cancellation, prepareOutput: includePresentation ? output.PrepareRemovalAsync : output.PrepareAsync<RemovalPlan>).ConfigureAwait(false);
-        output.Write(result);
-        PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-            Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+        return output.Finish(result);
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
     private static DomainException Error(string id, string message, string hint, string? target) => new("Option." + id, message, hint, target: target);
 }

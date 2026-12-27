@@ -11,7 +11,7 @@ namespace ModpackTools.Cli;
 
 internal static class ResourcePackCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var values = ImmutableArray.CreateBuilder<string>(); var dryRun = false; string? positionText = null;
@@ -51,12 +51,11 @@ internal static class ResourcePackCommand
         else if (positionText is not null) throw new DomainException("Option.ForbiddenCombination", "Disable does not accept --position", "remove --position");
         var effective = ProjectSelection.EffectiveId(requestedProject, activeProject);
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effective);
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
         var result = await ResourcePackOperationRunner.ExecuteAsync(project, new(operation, values.Skip(1).ToImmutableArray(), position, dryRun),
-            configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
-        output.Write(result);
+            configurationDirectory, state, DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
+        return output.Finish(result);
         ValueTask Prepare(TransactionPreview<ResourcePackOperationResult> preview, CancellationToken token)
             => output.PrepareAsync(preview, token, dryRun ? null : Rows(preview.Result.Resources));
     }

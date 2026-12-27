@@ -7,7 +7,7 @@ namespace ModpackTools.Cli;
 
 internal static class ProjectCreationCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         if (requestedProject is not null) throw new DomainException("Option.ForbiddenCombination", "Option '--project' is not valid for this operation", "modpack project create --help", target: requestedProject);
         string[] names = ["name", "minecraft", "loader", "path", "loader-version", "pack-version", "display-version"];
@@ -42,8 +42,7 @@ internal static class ProjectCreationCommand
         using var output = new ProjectCreationResponse(command, arguments, root, includePresentation);
         var result = await ProjectCreation.ExecuteAsync(root, request, new(false, null, "unresolved", null), Environment.ProcessPath!, cancellation: cancellation,
             prepareOutput: output.PrepareAsync,
-            resolveTool: () => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-                Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68")).ConfigureAwait(false);
-        output.Write(result);
+            resolveTool: () => PackwizRefresh.ResolveForConfiguration(configurationDirectory)).ConfigureAwait(false);
+        return output.Finish(result);
     }
 }

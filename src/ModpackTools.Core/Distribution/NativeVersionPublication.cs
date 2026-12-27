@@ -20,7 +20,7 @@ public static class NativeVersionPublication
         using var parent = WindowsProjectIdentity.Open(versionStore.CanonicalRoot);
         if (parent.Value != versionStore) throw Error("StoreChanged", "Version-store directory identity changed", versionStore.CanonicalRoot);
         var root = parent.Value.CanonicalRoot;
-        if (StringComparer.OrdinalIgnoreCase.Equals(source.Value.CanonicalRoot, root)
+        if (string.Equals(source.Value.CanonicalRoot, root, HostPlatform.PathComparison)
             || TransactionFiles.IsBelow(source.Value.CanonicalRoot, root) || TransactionFiles.IsBelow(root, source.Value.CanonicalRoot))
             throw Error("UnsafeDestination", "Prepared package and version store must be separate trees", root);
         await using var lease = await NamedProjectLease.AcquireAsync(versionStore.FileIdentity).ConfigureAwait(false);
@@ -51,16 +51,17 @@ public static class NativeVersionPublication
                     NativePackageArchive.CreateDirectories(stage, file.Path, directories);
                     var destinationPath = TransactionFiles.Within(stage, file.Path); owned.Add(file.Path, null);
                     string digest;
-                    using (var input = new FileStream(TransactionFiles.Within(prepared.Directory, file.Path), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+                    using (var input = TransactionFiles.OpenRead(TransactionFiles.Within(prepared.Directory, file.Path)))
                     using (var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
                         WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);
                         digest = NativePackageArchive.Copy(input, output, file.Length, cancellation,
                             bytes => progress?.Invoke(new("publish-copy", destinationPath, completed + bytes, total, count, prepared.Files.Length)));
+                        owned[file.Path] = file with { Sha256 = digest };
+                        if (digest != file.Sha256) throw Error("PreparedChanged", "Prepared payload changed during publication", file.Path);
+                        if (NativePackageManifest.IsExecutable(file.Path)) NativeExecutableImage.MarkExecutable(output.SafeFileHandle);
                         output.Flush(flushToDisk: true);
                     }
-                    owned[file.Path] = file with { Sha256 = digest };
-                    if (digest != file.Sha256) throw Error("PreparedChanged", "Prepared payload changed during publication", file.Path);
                     completed += file.Length; count++;
                     progress?.Invoke(new("publish-copied", destinationPath, completed, total, count, prepared.Files.Length));
                 }

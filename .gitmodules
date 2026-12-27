@@ -1,0 +1,4 @@
+[submodule "external/R3CLI"]
+	path = external/R3CLI
+	url = https://github.com/R3Neer/R3CLI.git
+	branch = codex/semantic-design

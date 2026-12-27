@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/portable-presentation-11]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,57 +16,80 @@ concurrency:
 
 jobs:
   native:
-    name: Windows x64 Native AOT and Nushell
-    runs-on: windows-latest
-    timeout-minutes: 40
+    name: Native AOT / ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            ext: .exe
+          - rid: linux-x64
+            os: ubuntu-24.04
+            ext: ''
+          - rid: osx-arm64
+            os: macos-15
+            ext: ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v6
+        if: runner.os != 'Windows'
+        with:
+          go-version: '1.27.5'
+          cache: false
       - uses: hustcer/setup-nu@v3
+        if: runner.os == 'Windows'
         with:
           version: '0.116.1'
-      - name: Restore locked dependencies and publish native executables
+      - name: Publish locked native executables and build the release archive
+        run: python scripts/build_native.py --contracts
+      - name: Verify filesystem, processes, distribution and core contracts
+        shell: bash
+        run: |
+          set -eu
+          contracts=./artifacts/contracts/CoreContracts${{ matrix.ext }}
+          "$contracts" --verify-native-filesystem
+          "$contracts" --verify-long-processes
+          "$contracts" --verify-native-distribution
+          "$contracts" --verify-native-tools
+          "$contracts"
+      - name: Verify cross-process leases and crash recovery
+        if: runner.os != 'Windows'
+        run: python Tests/compatibility/test-native-filesystem.py artifacts/contracts/CoreContracts
+      - name: Exercise C# presentation and JSON with no shell adapter
+        run: python Tests/portable/test_presentation.py artifacts/cli/modpacktools${{ matrix.ext }}
+      - name: Exercise standalone, installation, update, rollback and retirement
+        if: runner.os != 'Windows'
+        run: python Tests/compatibility/test_portable_distribution.py --core artifacts/cli/modpacktools --launcher artifacts/launcher/modpack --setup artifacts/setup/modpacktools-setup --assets .
+      - name: Verify protocol and published Windows 5.0.0 upgrade and rollback
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $projects = @{
-            contracts = 'Tests/CoreContracts/CoreContracts.csproj'
-            cli = 'src/ModpackTools.Cli/ModpackTools.Cli.csproj'
-            launcher = 'src/ModpackTools.Launcher/ModpackTools.Launcher.csproj'
-            setup = 'src/ModpackTools.Setup/ModpackTools.Setup.csproj'
-          }
-          foreach ($entry in $projects.GetEnumerator()) {
-            dotnet restore $entry.Value --locked-mode
-            if ($LASTEXITCODE) { throw 'Locked restore failed' }
-            dotnet publish $entry.Value -c Release --no-restore -o "artifacts/$($entry.Key)"
-            if ($LASTEXITCODE) { throw 'Native AOT publication failed' }
-          }
-      - name: Validate native protocol and create the distribution
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          ./artifacts/contracts/CoreContracts.exe
-          if ($LASTEXITCODE) { throw 'Native core contracts failed' }
-          ./artifacts/contracts/CoreContracts.exe --verify-native-tools
-          if ($LASTEXITCODE) { throw 'Native process ownership failed' }
-          ./artifacts/contracts/CoreContracts.exe --verify-long-processes
-          if ($LASTEXITCODE) { throw 'Long-path native process contracts failed' }
           ./Tests/compatibility/Test-NativeProtocol.ps1 -Executable ./artifacts/cli/modpacktools.exe
           ./Tests/compatibility/Test-NativeVersion.ps1 -Executable ./artifacts/cli/modpacktools.exe
           $version = (& ./artifacts/setup/modpacktools-setup.exe --version).Trim()
           if ($LASTEXITCODE) { throw 'Setup version failed' }
           $metadata = ./scripts/get-release-metadata.ps1
           if ($version -cne $metadata.Version) { throw 'Native and release metadata versions differ' }
-          [void][IO.Directory]::CreateDirectory('artifacts/release')
-          $archive = "artifacts/release/ModpackTools-Native-win-x64-$version.zip"
-          $text = & ./artifacts/setup/modpacktools-setup.exe pack --core ./artifacts/cli/modpacktools.exe --launcher ./artifacts/launcher/modpack.exe --assets . --output $archive --json
-          if ($LASTEXITCODE) { throw 'Native package build failed' }
-          $package = $text | ConvertFrom-Json
-          if ((Get-FileHash -LiteralPath $archive).Hash -cne $package.sha256) { throw 'Native package digest mismatch' }
-          [IO.File]::WriteAllText((Join-Path $PWD 'artifacts/release/SHA256SUMS'), "$($package.sha256)  $([IO.Path]::GetFileName($archive))`n", [Text.UTF8Encoding]::new($false))
+          $package = Join-Path $env:RUNNER_TEMP 'native-5.zip'
+          $digest = '191AC763E17FE4ED84E4A981C3FE9BEB75DB1AAAE38466A72D87FADA84170E97'
+          Invoke-WebRequest -Uri 'https://github.com/R3Neer/ModpackTools/releases/download/v5.0.0/ModpackTools-Native-win-x64-5.0.0.zip' -OutFile $package
+          if ((Get-FileHash -LiteralPath $package).Hash -cne $digest) { throw 'Unexpected legacy package' }
+          python Tests/compatibility/test_portable_distribution.py --core artifacts/cli/modpacktools.exe --launcher artifacts/launcher/modpack.exe --setup artifacts/setup/modpacktools-setup.exe --assets . --legacy-package $package --legacy-sha256 $digest --legacy-nu (Get-Command nu).Source
+          if ($LASTEXITCODE) { throw 'Native distribution checks failed' }
       - name: Verify native installation, update, retirement and Nu bootstrap
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -82,6 +105,7 @@ jobs:
           nu --no-config-file Tests/compatibility/Test-NativeNuLongPaths.nu (Join-Path $PWD 'artifacts/package')
           if ($LASTEXITCODE) { throw 'Long-path Nu bridge failed' }
       - name: Verify complete Nu command surface with pinned real Packwiz
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -96,6 +120,6 @@ jobs:
       - name: Retain the exact tested native package
         uses: actions/upload-artifact@v4
         with:
-          name: native-win-x64-${{ github.sha }}
+          name: native-${{ matrix.rid }}-${{ github.sha }}
           path: artifacts/release/*
           if-no-files-found: error

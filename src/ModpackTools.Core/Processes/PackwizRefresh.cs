@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using ModpackTools.Core.Data;
+using ModpackTools.Core.Dependencies;
 using ModpackTools.Core.Projects;
 using ModpackTools.Core.Transactions;
 
@@ -11,22 +12,24 @@ public sealed record PackwizRefreshReceipt(PackwizObservation Tool, string Index
 
 public static class PackwizRefresh
 {
+    public static string ManagedPath(string configurationDirectory) =>
+        Path.Combine(configurationDirectory, "tools", "packwiz", DependencyPackage.Packwiz.Version, HostPlatform.Executable("packwiz"));
+
+    public static PackwizObservation ResolveForConfiguration(string configurationDirectory) =>
+        Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
+            ManagedPath(configurationDirectory), DependencyPackage.Packwiz.Version);
+
     public static PackwizObservation Resolve(string? configuredPath, string? pathValue, string? managedPath, string? managedVersion = null)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
-            var configured = Path.GetFullPath(configuredPath); return new(File.Exists(configured), configured, "configured", null);
+            var configured = Path.GetFullPath(configuredPath);
+            return new(HostPlatform.IsExecutable(configured), configured, "configured", null);
         }
-        foreach (var entry in (pathValue ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            try
-            {
-                var candidate = Path.GetFullPath(Path.Combine(entry.Trim('"'), "packwiz.exe"));
-                if (File.Exists(candidate)) return new(true, candidate, "PATH", null);
-            }
-            catch (Exception error) when (error is ArgumentException or NotSupportedException) { }
-        }
-        if (!string.IsNullOrWhiteSpace(managedPath) && File.Exists(managedPath)) return new(true, Path.GetFullPath(managedPath), "managed", managedVersion);
+        if (HostPlatform.FindExecutable("packwiz", pathValue) is { } tool)
+            return new(true, tool, "PATH", null);
+        if (!string.IsNullOrWhiteSpace(managedPath) && HostPlatform.IsExecutable(managedPath))
+            return new(true, Path.GetFullPath(managedPath), "managed", managedVersion);
         return new(false, null, "missing", null);
     }
 

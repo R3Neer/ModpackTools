@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -8,33 +9,56 @@ namespace ModpackTools.Core.Processes;
 // contains the entire payload, sent only after the parent established ownership.
 public static class NativeToolChild
 {
-    public static async Task<int> RunAsync()
+    public static Task<int> RunAsync() => OperatingSystem.IsWindows()
+        ? RunWindowsAsync() : UnixToolHost.RunAsync(ExecuteUnixAsync);
+
+    private static async Task<int> RunWindowsAsync()
     {
-        NativeToolResult result;
+        var result = await ReadAndExecuteAsync(() => NativeTool.ReadBoundedAsync(Console.OpenStandardInput(),
+            UnixToolHost.MaximumRequest, CancellationToken.None), ownedByGroup: false).ConfigureAwait(false);
+        using var output = new Utf8JsonWriter(Console.OpenStandardOutput());
+        WriteResult(output, result);
+        return 0;
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> ExecuteUnixAsync(byte[] payload)
+    {
+        var result = await ReadAndExecuteAsync(() => Task.FromResult(payload), ownedByGroup: true).ConfigureAwait(false);
+        var buffer = new ArrayBufferWriter<byte>();
+        using var output = new Utf8JsonWriter(buffer);
+        WriteResult(output, result);
+        return buffer.WrittenMemory;
+    }
+
+    private static async Task<NativeToolResult> ReadAndExecuteAsync(Func<Task<byte[]>> read, bool ownedByGroup)
+    {
         try
         {
-            var bytes = await NativeTool.ReadBoundedAsync(Console.OpenStandardInput(), 1024 * 1024, CancellationToken.None).ConfigureAwait(false);
+            var bytes = await read().ConfigureAwait(false);
             using var input = JsonDocument.Parse(bytes, new() { MaxDepth = 8 }); var root = input.RootElement;
             var executable = root.GetProperty("Executable").GetString()!; var directory = root.GetProperty("Directory").GetString()!;
             var arguments = root.GetProperty("Arguments").EnumerateArray().Select(value => value.GetString()!).ToArray();
             var maximum = root.GetProperty("MaximumOutputBytes").GetInt32();
             NativeTool.Validate(executable, arguments, directory, new(MaximumOutputBytes: maximum));
-            result = await Execute(executable, arguments, directory, maximum).ConfigureAwait(false);
+            return await Execute(executable, arguments, directory, maximum, ownedByGroup).ConfigureAwait(false);
         }
         catch (Exception error) when (error is DomainException or IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException)
-        { result = new(null, "", "", error is DomainException domain ? domain.Id : "ModpackTools.Build.InvalidHelperRequest",
+        { return new(null, "", "", error is DomainException domain ? domain.Id : "ModpackTools.Build.InvalidHelperRequest",
             error is DomainException detail ? detail.Message + "; Try: " + detail.Hint
                 + (detail.Target is TextTarget target ? "; Target: " + target.Value : "")
                 + (detail.Details is null ? "" : "; Details: " + detail.Details) : error.Message); }
-        using var output = new Utf8JsonWriter(Console.OpenStandardOutput());
+    }
+
+    private static void WriteResult(Utf8JsonWriter output, NativeToolResult result)
+    {
         output.WriteStartObject();
         if (result.ExitCode is { } code) output.WriteNumber("ExitCode", code); else output.WriteNull("ExitCode");
         output.WriteString("Stdout", result.Stdout); output.WriteString("Stderr", result.Stderr);
         output.WriteString("FailureId", result.FailureId); output.WriteString("FailureMessage", result.FailureMessage);
-        output.WriteEndObject(); output.Flush(); return 0;
+        output.WriteEndObject(); output.Flush();
     }
 
-    private static async Task<NativeToolResult> Execute(string executable, string[] arguments, string directory, int maximum)
+    private static async Task<NativeToolResult> Execute(string executable, string[] arguments, string directory, int maximum, bool ownedByGroup)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -54,13 +78,20 @@ public static class NativeToolChild
         using var stdout = new MemoryStream(); using var stderr = new MemoryStream();
         using var stop = new CancellationTokenSource(); long delivered = 0; var exceeded = 0;
         var first = Capture(process.StandardOutput.BaseStream, stdout); var second = Capture(process.StandardError.BaseStream, stderr);
-        try { await Task.WhenAll(first, second, process.WaitForExitAsync(stop.Token)).ConfigureAwait(false); }
+        try
+        {
+            var complete = Task.WhenAll(first, second, process.WaitForExitAsync(stop.Token));
+            if (ownedByGroup) await complete.WaitAsync(stop.Token).ConfigureAwait(false);
+            else await complete.ConfigureAwait(false);
+        }
         catch (Exception error) when (error is OperationCanceledException or IOException)
         {
+            var id = exceeded != 0 ? "ModpackTools.Build.ProcessOutputLimit" : "ModpackTools.Build.ProcessIoFailed";
+            if (ownedByGroup) return new(null, "", "", id, error.Message);
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             await process.WaitForExitAsync().ConfigureAwait(false);
             try { await Task.WhenAll(first, second).ConfigureAwait(false); } catch (Exception drain) when (drain is OperationCanceledException or IOException) { }
-            return Result(exceeded != 0 ? "ModpackTools.Build.ProcessOutputLimit" : "ModpackTools.Build.ProcessIoFailed", error.Message);
+            return Result(id, error.Message);
         }
         return Result(null, null);
 
@@ -76,7 +107,8 @@ public static class NativeToolChild
                     if (Interlocked.Add(ref delivered, read) > maximum)
                     {
                         Interlocked.Exchange(ref exceeded, 1); stop.Cancel();
-                        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                        if (!ownedByGroup)
+                            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
                         throw new OperationCanceledException("Combined tool output exceeds its byte quota");
                     }
                     destination.Write(buffer, 0, read);

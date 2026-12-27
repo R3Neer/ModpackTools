@@ -28,7 +28,7 @@ try
         {
             using (pin)
             {
-                var start = new ProcessStartInfo(Path.Combine(pin.Directory, "modpacktools-setup.exe")) { UseShellExecute = false };
+                var start = new ProcessStartInfo(Path.Combine(pin.Directory, HostPlatform.Executable("modpacktools-setup"))) { UseShellExecute = false };
                 foreach (var argument in args) start.ArgumentList.Add(argument);
                 using var child = WindowsProcess.StartNew(start);
                 await child.WaitForExitAsync().ConfigureAwait(false); return child.ExitCode;
@@ -38,7 +38,7 @@ try
     if (args is ["--version"]) { Console.WriteLine(ProductVersion.Current.Version); return 0; }
     if (args.Length == 0 || args is ["--help"])
     {
-        Console.WriteLine("ModpackTools native setup\npack --core EXE --launcher EXE --assets SOURCE --output ZIP\ninstall --root NEW_DIRECTORY --nu NU_EXE --package ZIP --sha256 HASH\nupdate --root DIRECTORY --package ZIP --sha256 HASH [--allow-downgrade]\nrollback --root DIRECTORY [--build-id ID]\ncleanup --root DIRECTORY\nCommon: --state DIRECTORY --json\nNo profiles, PATH, plugins or configuration are changed automatically."); return 0;
+        Console.WriteLine("ModpackTools native setup\npack --core EXE --launcher EXE --assets SOURCE --output ZIP\ninstall --root NEW_DIRECTORY --package ZIP --sha256 HASH [--nu NU_EXE]\nupdate --root DIRECTORY --package ZIP --sha256 HASH [--allow-downgrade]\nrollback --root DIRECTORY [--build-id ID]\ncleanup --root DIRECTORY\nCommon: --state DIRECTORY --json\nNo profiles, PATH, plugins or configuration are changed automatically."); return 0;
     }
     var command = args[0]; var options = new Dictionary<string, string?>(StringComparer.Ordinal);
     for (var index = 1; index < args.Length; index++)
@@ -76,8 +76,7 @@ try
         Console.WriteLine(JsonSerializer.Serialize(package, SetupJson.Default.NativePackageBuild)); return 0;
     }
     var root = Required("--root"); applicationRoot = Path.GetFullPath(root);
-    var state = options.GetValueOrDefault("--state") ?? Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+    var state = options.GetValueOrDefault("--state") ?? ToolPaths.StateHome;
     if (command == "cleanup")
     {
         var retirement = await NativeRetirement.CollectAsync(root, state, cancellation.Token, Progress).ConfigureAwait(false);

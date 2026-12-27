@@ -9,7 +9,7 @@ namespace ModpackTools.Cli;
 
 internal static class VersionListCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         foreach (var argument in arguments.Skip(1))
@@ -32,6 +32,6 @@ internal static class VersionListCommand
         using var output = new NativeOutputBuffer("Version list", "use a smaller provider version listing");
         using (var writer = new Utf8JsonWriter(output)) JsonSerializer.Serialize(writer, envelope, WireJsonContext.Default.VersionListEnvelope);
         cancellation.ThrowIfCancellationRequested();
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(envelope.Data.Versions);
     }
 }

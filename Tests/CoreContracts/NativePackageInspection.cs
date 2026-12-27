@@ -23,11 +23,14 @@ internal static class NativePackageInspection
                 {
                     var path = input.GetProperty("ArchivePath").GetString()!;
                     var executable = File.ReadAllBytes(input.GetProperty("Executable").GetString()!);
+                    string launcherName = HostPlatform.Executable("modpack");
+                    var roles = new HashSet<string>([launcherName, HostPlatform.Executable("modpacktools"),
+                        HostPlatform.Executable("modpacktools-setup")], StringComparer.Ordinal);
                     var files = NativePackageManifest.PayloadPaths.ToDictionary(name => name,
-                        name => name.EndsWith(".exe", StringComparison.Ordinal) ? executable : Encoding.UTF8.GetBytes("Native package format fixture: " + name + "\n"), StringComparer.Ordinal);
-                    if (input.TryGetProperty("LauncherExecutable", out var launcherExecutable)) files["modpack.exe"] = File.ReadAllBytes(launcherExecutable.GetString()!);
+                        name => roles.Contains(name) ? executable : Encoding.UTF8.GetBytes("Native package format fixture: " + name + "\n"), StringComparer.Ordinal);
+                    if (input.TryGetProperty("LauncherExecutable", out var launcherExecutable)) files[launcherName] = File.ReadAllBytes(launcherExecutable.GetString()!);
                     if (input.TryGetProperty("PayloadDirectory", out var payloadDirectory))
-                        foreach (var name in NativePackageManifest.PayloadPaths.Where(name => !name.EndsWith(".exe", StringComparison.Ordinal)))
+                        foreach (var name in NativePackageManifest.PayloadPaths.Where(name => !roles.Contains(name)))
                         {
                             var sourcePath = Path.Combine(payloadDirectory.GetString()!, name);
                             if (File.Exists(sourcePath)) files[name] = File.ReadAllBytes(sourcePath);
@@ -73,7 +76,8 @@ internal static class NativePackageInspection
                         });
                     NativePackageArchive.Verify(prepared);
                     if (input.TryGetProperty("InitializeInstallation", out var initialize))
-                        _ = NativeInstallationRoot.Create(initialize.GetString()!, input.GetProperty("NuExecutable").GetString()!);
+                        _ = NativeInstallationRoot.Create(initialize.GetString()!,
+                            input.TryGetProperty("NuExecutable", out var nu) ? nu.GetString() : null);
                     NativePublishedVersion? publication = null;
                     if (input.TryGetProperty("PublishParent", out var publishParent))
                     {

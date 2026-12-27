@@ -51,13 +51,18 @@ public static class DependencyBootstrap
         DependencyInstallation installation;
         try
         {
-            var packagePath = archivePath;
-            if (packagePath is null)
+            if (archivePath is null && source == DependencyBootstrapSource.Packwiz && source.Uri.Scheme == "embedded")
+                prepared = DependencyArchive.PrepareBundled(workspace, cancellation);
+            else
             {
-                download = await DependencyDownload.FetchAsync(source.Uri, source.Package.ArchiveSha256, workspace, cancellation: cancellation, handler: handler).ConfigureAwait(false);
-                packagePath = download.Path;
+                if (archivePath is null)
+                {
+                    download = await DependencyDownload.FetchAsync(source.Uri, source.Package.ArchiveSha256, workspace,
+                        cancellation: cancellation, handler: handler).ConfigureAwait(false);
+                    archivePath = download.Path;
+                }
+                prepared = DependencyArchive.Prepare(archivePath, workspace, source.Package, cancellation: cancellation);
             }
-            prepared = DependencyArchive.Prepare(packagePath, workspace, source.Package, cancellation: cancellation);
             installation = await DependencyInstaller.InstallAsync(prepared, target, stateDirectory, source.Package, nativeHost, cancellation, observer).ConfigureAwait(false);
         }
         catch (Exception error)
