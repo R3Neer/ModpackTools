@@ -122,7 +122,11 @@ internal static class NativeToolContracts
                 await VerifyAbruptDeathAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost helper")).FullName, killHelper: true);
             }
             if (OperatingSystem.IsLinux())
+            {
+                var paused = Directory.CreateDirectory(Path.Combine(root, "suspended worker")).FullName;
+                await VerifySuspendedWorkerAsync(executable, paused);
                 await VerifyLossOfBothMonitorsAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost monitors")).FullName);
+            }
         }
         finally { Directory.Delete(root, true); }
 
@@ -264,6 +268,30 @@ internal static class NativeToolContracts
                 KillFixture(pid);
         }
         await AssertStoppedAsync(directory);
+    }
+
+    private static async Task VerifySuspendedWorkerAsync(string executable, string directory)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var operation = NativeTool.RunAsync(executable, ["--tool-fixture", "spawn-and-hang"], directory,
+            executable, cancellation: cancellation.Token);
+        int worker = 0;
+        try
+        {
+            await AwaitFixtureAsync(directory);
+            worker = ReadPid(directory, "fixture-helper.pid");
+            const int stop = 19; // SIGSTOP on Linux.
+            Assert(Signal(worker, stop) == 0, "the native tool worker was stopped for the fault injection");
+            await WaitAsync(() => ReadLinuxState(worker)?.State == 'T', "the native tool worker is suspended");
+            cancellation.Cancel();
+            await Fails(operation, "ModpackTools.Core.OperationCancelled");
+            await AssertStoppedAsync(directory);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            if (worker > 1 && ReadLinuxState(worker)?.State == 'T') KillFixture(worker);
+        }
     }
 
     private static void KillFixture(int pid)

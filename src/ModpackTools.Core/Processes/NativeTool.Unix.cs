@@ -59,9 +59,10 @@ public static partial class NativeTool
                 if (trailer is null) stop.Cancel();
                 try
                 {
-                    process.CloseInputLease();
-                    if (group == 0 && !process.HasExited) process.Kill(entireProcessTree: false);
-                    await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
+                    var graceMilliseconds = group == 0 ? 0 : Math.Min(50, limits.CleanupMilliseconds / 2);
+                    var workerExit = StopUnixWorkerAsync(process, graceMilliseconds, cleanup.Token);
+                    try { process.CloseInputLease(); }
+                    finally { await workerExit.ConfigureAwait(false); }
                     if (group != 0)
                     {
                         _ = UnixChildReaper.ReapAvailable(process, group);
@@ -116,5 +117,16 @@ public static partial class NativeTool
                 throw drainFailure;
             }
         }
+    }
+
+    private static async Task StopUnixWorkerAsync(WindowsProcess process, int graceMilliseconds, CancellationToken cleanup)
+    {
+        var exit = process.WaitForExitAsync();
+        if (graceMilliseconds > 0 && !exit.IsCompleted)
+            await Task.WhenAny(exit, Task.Delay(graceMilliseconds, cleanup)).ConfigureAwait(false);
+        // A suspended worker cannot see lease EOF. Terminating it closes the
+        // guard's lease so the guard can terminate the verified group.
+        if (!exit.IsCompleted && !process.HasExited) process.Kill(entireProcessTree: false);
+        await exit.WaitAsync(cleanup).ConfigureAwait(false);
     }
 }
