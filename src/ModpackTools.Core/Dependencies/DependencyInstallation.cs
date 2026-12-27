@@ -49,6 +49,15 @@ public static class DependencyInstaller
             foreach (var file in prepared.Files)
                 TransactionFiles.CopyVerified(TransactionFiles.Within(sourceDirectory, file.Name), TransactionFiles.Within(stage, file.Name), file.Sha256.ToUpperInvariant(), file.Length, token);
             Verify(stage, token);
+            if (!OperatingSystem.IsWindows())
+            {
+                // Set only the user's execute permission on the verified staged
+                // file. The transaction preserves this mode when publishing.
+                var path = TransactionFiles.Within(stage, package.Executable);
+                using var executableFile = TransactionFiles.OpenRead(path);
+                File.SetUnixFileMode(executableFile.SafeFileHandle,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
             var beforeSmoke = SourceFingerprint.All(SourceTree.Read(stage, tree, token));
             _ = await NativeTool.RunAsync(TransactionFiles.Within(stage, package.Executable), ["--help"], stage, nativeHost, new(10000, 64 * 1024), token).ConfigureAwait(false);
             if (SourceFingerprint.All(SourceTree.Read(stage, tree, token)) != beforeSmoke)

@@ -12,20 +12,36 @@ public static class DependencyArchive
     public static PreparedDependency Prepare(string archivePath, string stagingParent, DependencyPackage package,
         DependencyArchiveLimits? limits = null, CancellationToken cancellation = default)
     {
-        ArgumentNullException.ThrowIfNull(package);
+        archivePath = Path.GetFullPath(archivePath);
+        WindowsProjectIdentity.GuardAncestors(archivePath);
+        using var input = TransactionFiles.OpenRead(archivePath);
         limits ??= new();
+        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
+        return Prepare(input, archivePath, stagingParent, package, limits, cancellation);
+    }
+
+    internal static PreparedDependency PrepareBundled(string stagingParent, CancellationToken cancellation)
+    {
+        using var input = typeof(DependencyArchive).Assembly.GetManifestResourceStream("ModpackTools.Packwiz.zip")
+            ?? throw new DomainException("Dependency.BundleUnavailable", "This build does not include Packwiz",
+                "install the native distribution or use modpack config set packwiz <executable>", "ObjectNotFound");
+        return Prepare(input, DependencyPackage.PackwizUri.ToString(), stagingParent, DependencyPackage.Packwiz, new(), cancellation);
+    }
+
+    private static PreparedDependency Prepare(Stream input, string archivePath, string stagingParent, DependencyPackage package,
+        DependencyArchiveLimits limits, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(package);
         if (limits.MaximumArchiveBytes <= 0 || limits.MaximumExpandedBytes <= 0 || limits.MaximumLicenseBytes <= 0 || limits.MaximumEntries <= 0)
             throw Error("InvalidPolicy", "Dependency archive quotas must be positive", archivePath);
         if (string.IsNullOrWhiteSpace(package.Version) || package.Version.Length > 64 || !HashValue(package.ArchiveSha256) || !HashValue(package.ExecutableSha256)
             || !Leaf(package.Executable) || !Leaf(package.License) || StringComparer.OrdinalIgnoreCase.Equals(package.Executable, package.License))
             throw Error("InvalidManifest", "Trusted dependency metadata is invalid", archivePath);
-        archivePath = Path.GetFullPath(archivePath); stagingParent = Path.GetFullPath(stagingParent);
+        stagingParent = Path.GetFullPath(stagingParent);
         string? stage = null; var stageOwned = false; var owned = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(archivePath);
-            using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-            WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
+            cancellation.ThrowIfCancellationRequested();
             if (input.Length > limits.MaximumArchiveBytes) throw Error("ArchiveLimit", "Dependency archive exceeds its byte quota", archivePath);
             if (!StringComparer.OrdinalIgnoreCase.Equals(package.ArchiveSha256, Hash(input, limits.MaximumArchiveBytes, cancellation)))
                 throw Error("ArchiveHashMismatch", "Downloaded Packwiz archive failed SHA-256 verification", archivePath, "SecurityError");

@@ -4,7 +4,7 @@ namespace ModpackTools.Core.Artifacts;
 
 internal static class ArchivePreflight
 {
-    public static (long Bytes, int Entries) Validate(FileStream file, ArchiveReadLimits limits)
+    public static (long Bytes, int Entries) Validate(Stream file, ArchiveReadLimits limits)
     {
         if (file.Length < 22) throw new InvalidDataException("The archive has no end record.");
         var tail = new byte[(int)Math.Min(file.Length, 65557)];
