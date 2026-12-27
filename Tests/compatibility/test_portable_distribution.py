@@ -123,6 +123,14 @@ def check_portable(args, root, environment):
     repeated = pack(args, root / "repeat.zip", environment)
     require(first["sha256"] == repeated["sha256"] and first["build_id"] == repeated["build_id"],
             "Packing identical input produced a different archive or build ID.")
+    if args.release:
+        archives = list(args.release.glob("*.zip"))
+        require(len(archives) == 1 and digest(archives[0]) == first["sha256"],
+                "The candidate for publication differs from the package under test.")
+        with zipfile.ZipFile(archives[0]) as package:
+            notices = package.read("LICENSE")
+            for name in (b"Spectre.Console.Ansi", b".NET Native AOT", b".NET third-party notices"):
+                require(name in notices, f"Missing license notice for {name!r}.")
 
     standalone = root / "standalone # it's isolated"
     manifest = unpack(initial, standalone, first["sha256"])
@@ -294,6 +302,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("core", "launcher", "setup", "assets"):
         parser.add_argument("--" + name, type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument("--release", type=Path, help="Compare the actual candidate ZIP with the test build.")
     parser.add_argument("--legacy-package", type=lambda value: Path(value).resolve())
     parser.add_argument("--legacy-sha256")
     parser.add_argument("--legacy-nu", type=lambda value: Path(value).resolve())

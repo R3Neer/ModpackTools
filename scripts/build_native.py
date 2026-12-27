@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -23,6 +24,38 @@ def publish(project, directory, packwiz=None):
                     "-o", str(directory), *properties], cwd=ROOT, check=True)
 
 
+def stage_assets(artifacts, rid):
+    """Keep the original bootstrap file list while carrying the native runtime notices."""
+    assets = artifacts / "assets"
+    sources = [ROOT / path for path in ("README.md", "cli.nu", "Private/lib/LICENSE.Tomlyn.txt",
+                                       "Private/lib/Newtonsoft.Json.LICENSE.txt")]
+    sources.extend((ROOT / "Nushell").glob("*.nu"))
+    sources.extend((ROOT / "presentation/r3cli").glob("*"))
+    for source in sources:
+        destination = assets / source.relative_to(ROOT)
+        destination.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(source, destination)
+
+    cli = ROOT / "src/ModpackTools.Cli"
+    packages = json.loads((cli / "obj/project.assets.json").read_bytes())["packageFolders"]
+    locked = json.loads((cli / "packages.lock.json").read_bytes())["dependencies"]["net11.0"]
+    version = locked["Microsoft.DotNet.ILCompiler"]["resolved"]
+    runtime = Path("microsoft.netcore.app.runtime.nativeaot." + rid) / version
+    notices = next((Path(p) / runtime for p in packages if (Path(p) / runtime).is_dir()), None)
+    if notices is None:
+        raise SystemExit(f"Restore the CLI on this host to locate the runtime notices for {rid}.")
+    with (assets / "LICENSE").open("wb") as target:
+        target.write((ROOT / "LICENSE").read_bytes())
+        for heading, source in (
+            ("Spectre.Console and Spectre.Console.Ansi", ROOT / "Private/lib/Spectre.Console.LICENSE.txt"),
+            (f".NET Native AOT {version}", notices / "LICENSE.TXT"),
+            (".NET third-party notices", notices / "THIRD-PARTY-NOTICES.TXT"),
+        ):
+            target.write(f"\n\n--- {heading} ---\n\n".encode())
+            target.write(source.read_bytes())
+    return assets
+
+
 def package(artifacts, rid):
     suffix = ".exe" if rid == "win-x64" else ""
     setup = artifacts / "setup" / ("modpacktools-setup" + suffix)
@@ -34,8 +67,9 @@ def package(artifacts, rid):
     target = artifacts / "release"
     target.mkdir(parents=True, exist_ok=True)
     archive = target / f"ModpackTools-Native-{rid}-{version}.zip"
+    assets = stage_assets(artifacts, rid)
     output = subprocess.check_output([setup, "pack", "--core", core, "--launcher", launcher,
-                                      "--assets", ROOT, "--output", archive, "--json"])
+                                      "--assets", assets, "--output", archive, "--json"])
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest().upper()
     with zipfile.ZipFile(archive) as result:
