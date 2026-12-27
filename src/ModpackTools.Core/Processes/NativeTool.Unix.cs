@@ -77,7 +77,8 @@ public static partial class NativeTool
                     or InvalidOperationException or IOException or UnauthorizedAccessException)
                 {
                     var retained = Error("ProcessOwnershipUncertain", "Tool termination could not be confirmed; retain its stage", directory,
-                        "Primary: " + (failure?.Message ?? "completed") + "; Cleanup: " + error.Message, "OperationStopped");
+                        "Primary: " + (failure?.Message ?? "completed") + "; Cleanup: " + error.Message
+                        + (error is DomainException { Details: { } details } ? " (" + details + ")" : ""), "OperationStopped");
                     retained.Data["ModpackTools.RetainStage"] = true;
                     failure = retained;
                 }
