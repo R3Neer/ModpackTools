@@ -7,9 +7,7 @@
     <EmbeddedResource Include="Projects/ProjectReadme.txt" />
     <EmbeddedResource Include="$(PackwizArchive)" LogicalName="ModpackTools.Packwiz.zip" Condition="'$(PackwizArchive)' != ''" />
     <PackageReference Include="Tomlyn" Version="0.19.0" />
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>../../Private/lib/Newtonsoft.Json.dll</HintPath>
-    </Reference>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <None Include="../../Private/lib/Newtonsoft.Json.LICENSE.txt" Link="licenses/Newtonsoft.Json.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
