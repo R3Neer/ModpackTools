@@ -4,6 +4,12 @@ using ModpackTools.Core;
 using ModpackTools.Core.Diagnostics;
 using ModpackTools.Core.Resolution;
 
+if (args is ["--measure-receipts" or "--verify-receipts"])
+{
+    await ReceiptMeasurements.RunAsync(verify: args[0] == "--verify-receipts");
+    return;
+}
+
 // These tests bind arguments without touching the filesystem or contacting a provider.
 CheckCatalogue();
 CheckRequests();

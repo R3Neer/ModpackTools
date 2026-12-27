@@ -49,7 +49,8 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         // Windows paths (32767 UTF16 chars) under worst-case JSON escaping.
         if (buffer!.Length > 60L * 1024 * 1024)
             throw new DomainException("Core.OutputLimit", "Content transaction output leaves no diagnostic reserve", "reduce the requested batch", "LimitsExceeded");
-        buffer.Capacity = checked((int)buffer.Length + 4 * 1024 * 1024);
+        if (receipt!.Applied)
+            buffer.Capacity = checked((int)buffer.Length + 4 * 1024 * 1024);
         return ValueTask.CompletedTask;
     }
 

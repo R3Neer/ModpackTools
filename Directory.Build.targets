@@ -26,7 +26,7 @@
     <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC -c &quot;$(ModpackToolsPosixSpawnSource)&quot; -o &quot;$(ModpackToolsPosixSpawnObject)&quot;" />
   </Target>
   <Target Name="BuildModpackToolsPosixForManagedRun" AfterTargets="Build"
-          Condition="'$(ModpackToolsPosixSharedExtension)' != '' and ('$(MSBuildProjectName)' == 'ModpackTools.Cli' or '$(MSBuildProjectName)' == 'ModpackTools.Launcher' or '$(MSBuildProjectName)' == 'ModpackTools.Setup' or '$(MSBuildProjectName)' == 'CoreContracts')"
+          Condition="'$(ModpackToolsPosixSharedExtension)' != '' and '$(OutputType)' == 'Exe' and '@(ProjectReference)' != ''"
           Inputs="$(ModpackToolsPosixSource);$(ModpackToolsPosixSpawnSource)" Outputs="$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)">
     <!-- Kept beside the managed apphost for dotnet run; Native AOT links its own object. -->
     <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC $(ModpackToolsPosixSharedFlag) &quot;$(ModpackToolsPosixSource)&quot; &quot;$(ModpackToolsPosixSpawnSource)&quot; -o &quot;$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)&quot;" />

@@ -58,6 +58,7 @@ jobs:
           dotnet restore Tests/CliContracts --locked-mode -m:1
           dotnet build Tests/CliContracts --no-restore -c Release -m:1
           dotnet run --project Tests/CliContracts --no-build -c Release
+          dotnet run --project Tests/CliContracts --no-build -c Release -- --verify-receipts
       - name: Run offline projects and builds with embedded Packwiz
         if: "!cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows'"
         run: python Tests/portable/test_operations.py artifacts/cli/modpacktools --contracts artifacts/contracts/CoreContracts

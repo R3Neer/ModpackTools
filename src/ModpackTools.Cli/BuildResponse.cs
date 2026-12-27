@@ -20,7 +20,8 @@ internal sealed class BuildResponse(string command, string[] arguments, string r
         Serialize([]);
         var reserve = includePresentation ? 8 * 1024 * 1024 : 4 * 1024 * 1024;
         if (buffer!.Length > 64L * 1024 * 1024 - reserve) throw new DomainException("Core.OutputLimit", "Build output leaves no diagnostic reserve", "reduce project metadata", "LimitsExceeded");
-        buffer.Capacity = checked((int)buffer.Length + reserve);
+        if (!prepared.DryRun)
+            buffer.Capacity = checked((int)buffer.Length + reserve);
         return ValueTask.CompletedTask;
     }
     public CommandResult Finish(TransactionResult<BuildResult> result)

@@ -48,3 +48,38 @@ set on application. With a review token the final stage checks the source
 fingerprint, changes and displayed facts before any pending journal is published.
 The integration suite counts Packwiz refresh calls and rejects stale reviews
 even with presentation disabled. It imposes no machine-dependent latency target.
+
+## Retained response memory
+
+Use the CLI contract project to measure responses separately from startup.
+The environment-only repair fixture points to an existing local executable,
+checks its availability and performs no installation or provider request. The
+transaction cases encode the same small synthetic change or an empty plan.
+The harness checks the JSON bytes for stability across repetitions. For the
+baseline, apply only the harness, test entry point and managed POSIX build
+target to `5365cd5`.
+
+```sh
+dotnet build Tests/CliContracts -c Release
+DOTNET_TieredCompilation=0 dotnet run --no-build -c Release --project Tests/CliContracts -- --measure-receipts
+```
+
+Ten samples per case after two warm-ups. Linux x64, SDK 11.0.101, Release JIT.
+Backing bytes are the actual capacity of the managed array that the response
+retains until delivery. They do not measure resident memory. Allocations use
+the process-wide managed allocation counter. The reported medians include
+the configuration lookup in the first case.
+
+| Case | JSON bytes | Previous backing bytes | New backing bytes | Previous allocated bytes | New allocated bytes |
+|---|---:|---:|---:|---:|---:|
+| Healthy environment repair | 543 | 67,108,864 | 626 | 67,285,072 | 176,840 |
+| Preview | 239 | 4,194,543 | 256 | 4,196,160 | 1,592 |
+| Dry run | 239 | 4,194,543 | 256 | 4,196,160 | 1,592 |
+| Empty change set | 186 | 4,194,490 | 256 | 4,195,920 | 1,400 |
+| Committed change | 239 | 4,194,543 | 4,194,543 | 4,196,160 | 4,196,160 |
+
+[Before](receipts-before.csv) and [after](receipts-after.csv) record each
+sample. Retain the diagnostic reserve before real modifications so an
+allocation failure cannot erase a successful receipt. Avoid allocating the
+reserve when nothing will be published. CI checks the distinction with
+`--verify-receipts` without depending on GC scheduling.

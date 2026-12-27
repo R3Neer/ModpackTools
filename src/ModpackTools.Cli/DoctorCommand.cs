@@ -24,9 +24,7 @@ internal static class DoctorCommand
         using var output = new NativeOutputBuffer("Doctor", "reduce diagnostic detail before retrying");
         Serialize(report, null);
         if (switches.ContainsKey("fix") && call.Request.Approved && !switches.ContainsKey("dry-run"))
-        {
-            CheckReserve(); output.Capacity = 64 * 1024 * 1024;
-        }
+            CheckReserve();
         DoctorRepairResult? repair = null;
         if (switches.ContainsKey("fix"))
         {
@@ -40,7 +38,13 @@ internal static class DoctorCommand
                 Environment.ProcessPath!, project, new(call.Request.Approved, switches.ContainsKey("dry-run"), switches.ContainsKey("strict"), switches.ContainsKey("allow-downgrade"), scope),
                 DateTimeOffset.UtcNow, cancellation, (receipt, token) =>
                 {
-                    token.ThrowIfCancellationRequested(); Serialize(originalReport, receipt); CheckReserve(); return ValueTask.CompletedTask;
+                    token.ThrowIfCancellationRequested();
+                    Serialize(originalReport, receipt);
+                    CheckReserve();
+                    // This callback runs before each actual write. A healthy environment
+                    // never needs to hold the full post-commit diagnostic allowance.
+                    output.Capacity = NativeOutputBuffer.MaximumBytes;
+                    return ValueTask.CompletedTask;
                 }, reviewProject: scope == DoctorRepairScope.Project ? ReviewProject : null).ConfigureAwait(false);
             if (repair.Applied && !repair.Diagnostics.Any(value => value.RetainedEvidence))
             {
