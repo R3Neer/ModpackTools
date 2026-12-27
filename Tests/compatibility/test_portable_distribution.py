@@ -237,11 +237,16 @@ def check_legacy(args, root, environment, package, sha, version):
     legacy = root / "extracted Windows 5.0.0"
     manifest = unpack(args.legacy_package, legacy, args.legacy_sha256)
     require(manifest["version"] == "5.0.0", "Supply the independently verified Windows 5.0.0 release package.")
+
+    def install_legacy(app):
+        installed = setup_json(legacy / "modpacktools-setup.exe",
+                               ["install", "--root", app, "--nu", args.legacy_nu,
+                                "--package", args.legacy_package, "--sha256", args.legacy_sha256], environment)
+        require(installed["active_ready"] and installed["build_id"] == manifest["build_id"], repr(installed))
+        return Path(installed["launcher"])
+
     app = root / "legacy Windows installation"
-    installed = setup_json(legacy / "modpacktools-setup.exe",
-                           ["install", "--root", app, "--nu", args.legacy_nu,
-                            "--package", args.legacy_package, "--sha256", args.legacy_sha256], environment)
-    legacy_launcher = Path(installed["launcher"])
+    legacy_launcher = install_legacy(app)
     legacy_setup = legacy_launcher.with_name("modpacktools-setup.exe")
     bootstrap = {path.name: digest(path) for path in legacy_launcher.parent.iterdir() if path.is_file()}
     owner = (app / "installation.json").read_bytes()
@@ -259,6 +264,30 @@ def check_legacy(args, root, environment, package, sha, version):
     restored = native_process(legacy_launcher, ["--version"], environment)
     require(manifest["version"] in restored.stderr, "Legacy Nushell human output failed after rollback.")
     print("PASS published Windows 5.0.0 stable-bootstrap upgrade and rollback")
+
+    public_root = root / "legacy Windows self-update"
+    public_launcher = install_legacy(public_root)
+    require(machine_version(public_launcher, environment) == manifest["version"], "The starting launcher must be 5.0.0.")
+    control_path = public_root / "control" / "current.json"
+    before = json.loads(control_path.read_bytes())
+    public_owner = (public_root / "installation.json").read_bytes()
+    public_bootstrap = {path.name: digest(path) for path in public_launcher.parent.iterdir() if path.is_file()}
+    with zipfile.ZipFile(package) as target:
+        target_manifest = json.loads(target.read("package.json"))
+    result = native_process(public_launcher,
+                            ["self-update", "--package", package, "--sha256", sha, "--yes", "--no-human"], environment)
+    receipt = json.loads(result.stdout)
+    require(not result.stderr and receipt["schema_version"] == 1 and receipt["ok"]
+            and receipt["command"] == "self-update" and receipt["data"] == {} and "presentation" not in receipt,
+            f"Legacy self-update changed its machine result: {result.stdout!r} {result.stderr!r}")
+    after = json.loads(control_path.read_bytes())
+    require(after["current"]["build_id"] == target_manifest["build_id"] and after["current"]["version"] == version
+            and after["previous_build_id"] == manifest["build_id"] and after["generation"] != before["generation"],
+            f"Legacy self-update did not activate the replacement and retain 5.0.0: {after!r}")
+    require((public_root / "installation.json").read_bytes() == public_owner, "Legacy self-update rewrote its owner record.")
+    assert_bootstrap_unchanged(public_launcher.parent, public_bootstrap)
+    human_version(public_launcher, environment, version)
+    print("PASS published Windows 5.0.0 public self-update activated the replacement")
 
 
 def main():
