@@ -67,10 +67,15 @@ internal static class NativeToolFixture
                 {
                     var host = Environment.ProcessPath!;
                     _ = NativeTool.RunAsync(host, ["--tool-fixture", "spawn-and-hang"], Environment.CurrentDirectory, host,
-                        new(TimeoutMilliseconds: 30000)).GetAwaiter().GetResult();
+                        new(TimeoutMilliseconds: 30000, CleanupMilliseconds: args.Contains("fault") ? 300 : 10000)).GetAwaiter().GetResult();
                     return 0;
                 }
-                catch (DomainException error) { Console.Error.WriteLine(error.Id); return 1; }
+                catch (DomainException error)
+                {
+                    Console.Error.WriteLine(error.Id);
+                    if (error.Data["ModpackTools.RetainStage"] is true) Console.Error.WriteLine("retain stage");
+                    return 1;
+                }
             case "writer":
                 WritePid("fixture-writer.pid", Environment.ProcessId);
                 while (true) { File.AppendAllText("fixture-writer.log", "owned\n"); Thread.Sleep(20); }

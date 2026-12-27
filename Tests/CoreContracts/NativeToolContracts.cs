@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using ModpackTools.Core;
 using ModpackTools.Core.Processes;
 using ModpackTools.Core.Transactions;
@@ -106,6 +107,8 @@ internal static class NativeToolContracts
                 await VerifyAbruptDeathAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost caller")).FullName, killHelper: false);
                 await VerifyAbruptDeathAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost helper")).FullName, killHelper: true);
             }
+            if (OperatingSystem.IsLinux())
+                await VerifyLossOfBothMonitorsAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost monitors")).FullName);
         }
         finally { Directory.Delete(root, true); }
 
@@ -145,6 +148,60 @@ internal static class NativeToolContracts
         }
     }
 
+    private static async Task VerifyLossOfBothMonitorsAsync(string executable, string directory)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, WorkingDirectory = directory, RedirectStandardError = true,
+            ArgumentList = { "--tool-fixture", "owned-process-driver", "fault" }
+        };
+        using var caller = Process.Start(start) ?? throw new Exception("Native process driver did not start");
+        var stderr = caller.StandardError.ReadToEndAsync();
+        int helper = 0;
+        int guard = 0;
+        try
+        {
+            await AwaitFixtureAsync(directory);
+            helper = ReadPid(directory, "fixture-helper.pid");
+            int tool = ReadPid(directory, "fixture-parent.pid");
+            guard = Directory.EnumerateDirectories("/proc")
+                .Select(path => int.TryParse(Path.GetFileName(path), CultureInfo.InvariantCulture, out int pid) ? pid : 0)
+                .Single(pid => pid > 1 && pid != tool && ReadLinuxState(pid)?.Parent == helper);
+
+            const int stop = 19; // SIGSTOP on Linux.
+            Assert(Signal(helper, stop) == 0 && Signal(guard, stop) == 0, "both dedicated monitors were stopped for the fault injection");
+            await WaitAsync(() => ReadLinuxState(helper)?.State == 'T' && ReadLinuxState(guard)?.State == 'T', "both monitors are suspended");
+            KillFixture(helper);
+            KillFixture(guard);
+
+            await caller.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            var failure = (await stderr.WaitAsync(TimeSpan.FromSeconds(15))).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert(caller.ExitCode == 1 && failure.SequenceEqual(["ModpackTools.Build.ProcessOwnershipUncertain", "retain stage"]),
+                "unconfirmed termination signals transaction retention");
+            Assert(!Stopped(tool), "the retained fixture actually has a surviving owner");
+        }
+        finally
+        {
+            foreach (var pid in FixturePids.Select(name => ReadPid(directory, name)).Append(helper).Append(guard).Append(caller.Id))
+                KillFixture(pid);
+        }
+        await AssertStoppedAsync(directory);
+    }
+
+    private static void KillFixture(int pid)
+    {
+        if (pid <= 1) return;
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            if (!process.HasExited) process.Kill(entireProcessTree: false);
+        }
+        catch (ArgumentException) { }
+    }
+
+    [DllImport("libc", EntryPoint = "kill")]
+    private static extern int Signal(int pid, int signal);
+
     private static async Task Fails(Task<NativeToolResult> operation, string id)
     {
         try { _ = await operation.WaitAsync(TimeSpan.FromSeconds(20)); throw new Exception("Tool failure accepted: " + id); }
@@ -176,10 +233,19 @@ internal static class NativeToolContracts
             using var process = Process.GetProcessById(pid);
             if (process.HasExited) return true;
             if (!OperatingSystem.IsLinux()) return false;
-            var stat = File.ReadAllText($"/proc/{pid}/stat");
-            return stat[stat.LastIndexOf(')') + 2] is 'Z' or 'X';
+            var state = ReadLinuxState(pid)?.State;
+            return state is null or 'Z' or 'X';
         }
         catch (Exception error) when (error is ArgumentException or FileNotFoundException or DirectoryNotFoundException) { return true; }
+    }
+
+    private static (char State, int Parent)? ReadLinuxState(int pid)
+    {
+        string stat;
+        try { stat = File.ReadAllText($"/proc/{pid}/stat"); }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
+        var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        return (fields[0][0], int.Parse(fields[1], CultureInfo.InvariantCulture));
     }
 
     private static async Task WaitAsync(Func<bool> ready, string condition)
