@@ -24,7 +24,7 @@ internal static class ContentMutationCommand
         PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 
-    private static ContentOperationRequest Bind(CommandContext call)
+    internal static ContentOperationRequest Bind(CommandContext call)
     {
         var operation = call.Arguments[0].ToLowerInvariant() switch
         { "add" => ContentPlanOperation.Add, "update" => ContentPlanOperation.Update, _ => throw new ArgumentException("Unknown mutation.") };

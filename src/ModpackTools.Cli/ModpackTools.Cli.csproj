@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../ModpackTools.Core/ModpackTools.Core.csproj" />
     <ProjectReference Include="../../external/R3CLI/src/R3Cli/R3Cli.csproj" AdditionalProperties="R3CliAdapterAssembly=$(AssemblyName)" />
+    <InternalsVisibleTo Include="CliContracts" />
     <EmbeddedResource Include="Help/catalogue.json" LogicalName="ModpackTools.HelpCatalogue" />
   </ItemGroup>
 </Project>
