@@ -17,12 +17,13 @@ internal static class ClassificationTargetContracts
         Expect(one, ["same", "absent", "same"], "Metadata.ModNotFound");
         var unicode = row with { Id = "é", Name = "A", Filename = null };
         Expect(one with { Mods = [unicode] }, ["e\u0301"], "Metadata.ModNotFound");
-        var newline = row with { Name = "A", MetadataPath = "C:\\fixture\\mods\\name.pw.toml\n" };
+        var metadataPath = Path.Combine(snapshot.Project.Root, "mods", "name.pw.toml");
+        var newline = row with { Name = "A", MetadataPath = metadataPath + "\n" };
         if (!ReferenceEquals(ModClassificationSelector.Resolve(one with { Mods = [newline] }, ["name\n"])[0], newline))
             throw new InvalidOperationException("Classification changed the one-final-LF stem rule.");
         foreach (var ending in new[] { "\r\n", "\n\n" })
         {
-            var unchanged = newline with { MetadataPath = "C:\\fixture\\mods\\name.pw.toml" + ending };
+            var unchanged = newline with { MetadataPath = metadataPath + ending };
             if (!ReferenceEquals(ModClassificationSelector.Resolve(one with { Mods = [unchanged] }, ["name.pw.toml" + ending])[0], unchanged))
                 throw new InvalidOperationException("Classification removed a stem suffix before CRLF or multiple LFs.");
         }

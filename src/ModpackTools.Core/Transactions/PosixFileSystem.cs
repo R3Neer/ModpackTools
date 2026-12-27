@@ -97,7 +97,7 @@ internal static partial class PosixFileSystem
         return OpenRead(parent, Path.GetFileName(absolute), absolute);
     }
 
-    internal static FileStream OpenRead(SafeFileHandle parent, string leaf, string path)
+    internal static FileStream OpenRead(SafeFileHandle parent, string leaf, string path, bool shareRead = true)
     {
         var before = ReadEntry(parent, leaf, path) ?? throw new FileNotFoundException("File not found.", path);
         if (!before.IsRegular) throw UnsupportedType(path);
@@ -110,6 +110,7 @@ internal static partial class PosixFileSystem
             var after = StatusOf(handle, path);
             if (!after.IsRegular || !before.IsSameFile(after))
                 throw WindowsProjectIdentity.Error("ConcurrentChange", "File identity changed while it was opened", path);
+            if (shareRead) Lock(handle, path, shared: true);
             AssertNoResourceFork(handle, path);
             return new FileStream(handle, FileAccess.Read, 65536);
         }
@@ -232,7 +233,7 @@ internal static partial class PosixFileSystem
             try { using var created = CreateExclusive(root, name, path); }
             catch (IOException) when (ReadEntry(root, name, path) is { IsRegular: true }) { }
         }
-        var file = OpenRead(root, name, path);
+        var file = OpenRead(root, name, path, shareRead: false);
         try
         {
             var identity = StatusOf(file.SafeFileHandle, path);
@@ -244,15 +245,18 @@ internal static partial class PosixFileSystem
         catch { file.Dispose(); throw; }
     }
 
-    private static void Lock(SafeFileHandle handle, string path)
+    private static void Lock(SafeFileHandle handle, string path, bool shared = false)
     {
-        const int exclusive = 2, nonBlocking = 4;
-        while (Flock(Descriptor(handle), exclusive | nonBlocking) != 0)
+        const int share = 1, exclusive = 2, nonBlocking = 4;
+        while (Flock(Descriptor(handle), (shared ? share : exclusive) | nonBlocking) != 0)
         {
             int error = Marshal.GetLastPInvokeError();
             if (error == 4) continue;
             if (error == (Darwin ? 35 : 11))
+            {
+                if (shared) throw new IOException("File is in use: " + path);
                 throw WindowsProjectIdentity.Error("Busy", "Another operation owns this project transaction", path);
+            }
             throw Failure(path, error);
         }
     }
