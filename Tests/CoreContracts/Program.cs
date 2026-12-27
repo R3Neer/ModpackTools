@@ -344,6 +344,7 @@ VersionRangeContracts.Verify();
 RootManifestContracts.Verify();
 ForgeManifestContracts.Verify();
 RootArchiveContracts.Verify();
+LocalArtifactPathContracts.Verify();
 ArtifactArchiveContracts.Verify();
 RequirementContracts.Verify();
 ConstraintEvidenceContracts.Verify();

@@ -26,14 +26,13 @@ public static class LocalJarReader
         archiveLimits.Validate();
         var root = Path.Combine(project.Root, "mods");
         if (!Directory.Exists(root)) return [];
-        var known = knownItems.Where(item => item.Kind == ContentKind.Mod)
-            .Select(item => Path.GetRelativePath(root, Path.Join(Path.GetDirectoryName(item.MetadataPath), item.Filename)).Replace('\\', '/'))
-            .ToHashSet(StringComparer.InvariantCultureIgnoreCase);
+        var known = new ManagedArtifactPaths(knownItems.Where(item => item.Kind == ContentKind.Mod)
+            .Select(item => Path.GetFullPath(Path.Join(Path.GetDirectoryName(item.MetadataPath), item.Filename))));
         var result = ImmutableArray.CreateBuilder<LocalModObservation>();
         foreach (var file in ContentFiles.Enumerate(root, budget, "*.jar"))
         {
+            if (known.Contains(file.FullName)) continue;
             var relative = Path.GetRelativePath(root, file.FullName).Replace('\\', '/');
-            if (known.Contains(relative)) continue;
             var metadata = JarDisplayReader.Read(file.FullName, archiveLimits, count => budget.Text(file.FullName, count));
             var item = new LocalContentItem("local:mods/" + relative.ToLowerInvariant(), ContentKind.Mod,
                 metadata.Name, relative, metadata.Side);

@@ -40,7 +40,7 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
             var canonical = new string(buffer[..checked((int)length)]);
             if (canonical.StartsWith("\\\\?\\UNC\\", StringComparison.Ordinal)) canonical = "\\\\" + canonical[8..];
             else if (canonical.StartsWith("\\\\?\\", StringComparison.Ordinal)) canonical = canonical[4..];
-            return new(handle, new(Path.TrimEndingDirectorySeparator(canonical), $"{identity.Volume:x16}{identity.Low:x16}{identity.High:x16}"));
+            return new(handle, new(Path.TrimEndingDirectorySeparator(canonical), Format(identity)));
         }
         catch { handle.Dispose(); throw; }
     }
@@ -67,6 +67,30 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
         using var other = Open(path);
         return other.ContainsDirectory(Value.CanonicalRoot);
     }
+
+    internal static string? TryReadRegularFileIdentity(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var file = CreateFileW(WindowsNativePath.From(path), 0x80, 7, 0, 3, 0x00200000, 0);
+            if (file.IsInvalid || ReadAttributes(file, 9, out var attributes, 8) == 0 || (attributes.Attributes & 0x10) != 0)
+                return null;
+            return ReadIdentity(file, 18, out var identity, 24) == 0 ? null : Format(identity);
+        }
+
+        try
+        {
+            var absolute = PosixFileSystem.NormalizeSystemPath(path);
+            using var parent = PosixFileSystem.OpenParent(absolute);
+            return PosixFileSystem.ReadEntry(parent, Path.GetFileName(absolute), absolute) is { IsRegular: true } status ? status.FileIdentity : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DomainException)
+        {
+            return null;
+        }
+    }
+
+    private static string Format(Identity identity) => $"{identity.Volume:x16}{identity.Low:x16}{identity.High:x16}";
 
     public void AssertCurrent()
     {
