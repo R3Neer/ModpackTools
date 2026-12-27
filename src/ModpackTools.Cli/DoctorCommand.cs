@@ -23,7 +23,7 @@ internal static class DoctorCommand
         var originalReport = report;
         using var output = new NativeOutputBuffer("Doctor", "reduce diagnostic detail before retrying");
         Serialize(report, null);
-        if (switches.ContainsKey("fix") && switches.ContainsKey("yes") && !switches.ContainsKey("dry-run"))
+        if (switches.ContainsKey("fix") && call.Request.Approved && !switches.ContainsKey("dry-run"))
         {
             CheckReserve(); output.Capacity = 64 * 1024 * 1024;
         }
@@ -37,7 +37,7 @@ internal static class DoctorCommand
                 catch (DomainException) when (scope != DoctorRepairScope.Project) { /* The default report retains the selection/root failure. */ }
             }
             repair = await DoctorRepair.ExecuteAsync(configurationDirectory, state, Path.GetTempPath(),
-                Environment.ProcessPath!, project, new(switches.ContainsKey("yes"), switches.ContainsKey("dry-run"), switches.ContainsKey("strict"), switches.ContainsKey("allow-downgrade"), scope),
+                Environment.ProcessPath!, project, new(call.Request.Approved, switches.ContainsKey("dry-run"), switches.ContainsKey("strict"), switches.ContainsKey("allow-downgrade"), scope),
                 DateTimeOffset.UtcNow, cancellation, (receipt, token) =>
                 {
                     token.ThrowIfCancellationRequested(); Serialize(originalReport, receipt); CheckReserve(); return ValueTask.CompletedTask;

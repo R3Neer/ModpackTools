@@ -149,7 +149,18 @@ def verify(exe, root, supplied_tool, contracts):
                                             review_token=preview["presentation"]["review_token"])))
     refusal = invoke("--request-path", request_path, human=False, expected=1)
     assert refusal["error"]["id"] == "ModpackTools.Transaction.ReviewChanged" and jar.exists(), refusal
+    quiet = json.loads(request_path.read_bytes())
+    quiet["arguments"].extend(["--no-human", "--json"])
+    request_path.write_text(json.dumps(quiet))
+    refusal = invoke("--request-path", request_path, human=False, expected=1)
+    assert refusal["error"]["id"] == "ModpackTools.Transaction.ReviewChanged" and jar.exists(), refusal
+    original = jar.read_bytes()
     assert invoke("content", "remove", "1", "-y")["data"]["transaction"]["applied"] and not jar.exists()
+    jar.write_bytes(original)
+    approved = interact([exe, "--human", "--color=never", "--json", "content", "remove", "example.jar"],
+                        terminal_env, [("Remove the listed content?", "yes")], 0)
+    plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|[\r\n]", "", approved)
+    assert '"arguments":["remove","example.jar"]' in plain and '"applied":true' in plain and not jar.exists(), approved
     print("PASS configuration, Packwiz, projects, builds, diff, local JAR, review invalidation and removal")
 
 

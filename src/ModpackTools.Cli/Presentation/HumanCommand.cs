@@ -35,7 +35,8 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
     private async Task<CommandResult> RunConfiguredAsync(CommandInvocation request)
     {
         if (request.Command == "doctor" && request.Has("--fix")) return await RepairAsync(request);
-        if (request.Has("--dry-run") || request.Has("--check"))
+        // An explicit approval already goes through the command's own preflight.
+        if (request.Has("--dry-run") || request.Has("--check") || request.Has("--yes"))
             return await Execute(request);
 
         return (request.Command, request.Operation) switch
@@ -49,13 +50,7 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
 
     private async Task<CommandResult> ReviewAsync(CommandInvocation request)
     {
-        // Preserve invalid duplicate switches for the ordinary syntax validator.
-        if (request.Command == "self-update" && request.Arguments.Count(IsYes) > 1)
-            return await Execute(request);
-        var preview = await Execute(WithoutYes(request));
-        if (request.Has("--yes") && preview.View?.Value is SelfUpdatePresentation { Status: "unavailable" } missing)
-            throw SelfUpdateCommand.MissingAsset(missing.Notice, missing.Source);
-
+        var preview = await Execute(request);
         var review = preview.View?.Value switch
         {
             ChangesView { Transaction.ChangeCount: > 0, Removal: { } removal } => removal.ReviewToken,
@@ -171,9 +166,8 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
         Arguments = [.. request.Arguments.Where(arg => arg.ToLowerInvariant() is not ("--fix" or "--dry-run"))]
     });
 
-    private static bool IsYes(string value) => value.Equals("--yes", StringComparison.OrdinalIgnoreCase);
     private static CommandInvocation WithoutYes(CommandInvocation request) =>
-        request with { Arguments = [.. request.Arguments.Where(arg => !IsYes(arg))] };
+        request with { Arguments = [.. request.Arguments.Where(arg => !arg.Equals("--yes", StringComparison.OrdinalIgnoreCase))] };
     private static CommandInvocation Approved(CommandInvocation request, string? review) =>
-        request with { Arguments = request.Has("--yes") ? request.Arguments : [.. request.Arguments, "--yes"], ReviewToken = review };
+        request with { Confirmed = true, ReviewToken = review };
 }

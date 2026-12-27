@@ -79,6 +79,11 @@ static void CheckAuthorization()
     CheckReview(["content", "remove", "item", "-y"]);
     CheckReview(["doctor", "--fix", "-y"], DoctorRepairScope.Project);
     CheckReview(["self-update", "--yes"]);
+    var pending = CommandInvocation.Parse(new(["content", "remove", "item"], null, "review", null));
+    var confirmed = pending with { Confirmed = true };
+    confirmed.ValidateReview();
+    Check(confirmed.Approved && confirmed.Arguments is ["remove", "item"] && !pending.Approved,
+        "A terminal answer must preserve the original arguments and the pending request.");
     Reject("Transaction.InvalidReview", () => CheckReview(["content", "remove", "item"]));
     Reject("Transaction.InvalidReview", () => CheckReview(["content", "remove", "item", "--yes", "-n"]));
     Reject("Transaction.InvalidReview", () => CheckReview(["doctor", "--fix", "-y"], DoctorRepairScope.Environment));

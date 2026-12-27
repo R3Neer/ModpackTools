@@ -18,6 +18,7 @@ internal static class SelfUpdateCommand
     internal static async Task<CommandResult> RunAsync(CommandContext call, CancellationToken cancellation)
     {
         var options = Parse(call.Arguments);
+        if (call.Request.Confirmed) options = options with { Yes = true };
         if (call.Request.Options.Project is not null) throw new DomainException("Option.ForbiddenCombination", "Self-update does not accept a project selection", "modpack self-update --help", target: call.Request.Options.Project);
         var host = Environment.ProcessPath ?? throw Invalid("Native executable location is unavailable");
         var directory = Path.GetDirectoryName(host)!; var parent = Path.GetDirectoryName(directory);
@@ -122,7 +123,7 @@ internal static class SelfUpdateCommand
         }
     }
 
-    internal static DomainException MissingAsset(string notice, string source) =>
+    private static DomainException MissingAsset(string notice, string source) =>
         new("SelfUpdate.MissingNativeAsset", notice, "wait for an official native release or select a verified local native package",
             "ObjectNotFound", source);
 

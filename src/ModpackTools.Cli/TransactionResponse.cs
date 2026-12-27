@@ -22,9 +22,18 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         return PrepareAsync(preview, token);
     }
 
-    public ValueTask PrepareRemovalAsync(TransactionPreview<RemovalPlan> preview, CancellationToken token)
+    public ValueTask PrepareRemovalAsync(TransactionPreview<RemovalPlan> preview, CancellationToken token) =>
+        PrepareRemovalAsync(preview, token, null, includePresentation: true);
+
+    public ValueTask PrepareRemovalAsync(TransactionPreview<RemovalPlan> preview, CancellationToken token,
+        string? review, bool includePresentation)
     {
-        presentation = RemovalPresentation.From(preview);
+        if (includePresentation || review is not null)
+        {
+            var removal = RemovalPresentation.From(preview);
+            removal.AssertReviewed(review);
+            if (includePresentation) presentation = removal;
+        }
         return PrepareAsync(preview, token);
     }
 

@@ -12,6 +12,10 @@ internal sealed record CommandInvocation(string Name, string[] Arguments, Presen
     internal string? Operation => Arguments.FirstOrDefault()?.ToLowerInvariant();
     internal bool IsHelp => HelpCommand.Applies(Name, Arguments);
     internal bool Has(string option) => Arguments.Contains(option, StringComparer.OrdinalIgnoreCase);
+    // A terminal answer is not an argument supplied by the user. Only the
+    // interactive coordinator can set this flag. The wire request has no such field.
+    internal bool Confirmed { get; init; }
+    internal bool Approved => Confirmed || Has("--yes");
 
     internal static CommandInvocation Parse(NativeRequest request)
     {
@@ -28,7 +32,7 @@ internal sealed record CommandInvocation(string Name, string[] Arguments, Presen
 
         bool reviewable = (Command, Operation) is ("content", "remove") or ("self-update", _)
             || Command == "doctor" && DoctorScope == DoctorRepairScope.Project;
-        if (ReviewToken is not null && (!reviewable || !Has("--yes") || Has("--dry-run") || IsHelp))
+        if (ReviewToken is not null && (!reviewable || !Approved || Has("--dry-run") || IsHelp))
             throw new DomainException("Transaction.InvalidReview", "A review token requires content remove --yes, project doctor repair --yes or self-update --yes",
                 "submit the reviewed operation without --dry-run or --help", "InvalidArgument");
     }
