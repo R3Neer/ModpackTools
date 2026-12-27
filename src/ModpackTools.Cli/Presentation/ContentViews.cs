@@ -11,7 +11,7 @@ internal static class ContentViews
     internal static IEnumerable<IComponent> Inventory(InventoryView inventory)
     {
         var view = inventory.Selection;
-        yield return new Title(Line(inventory.Project.Name ?? inventory.Project.Id));
+        foreach (var item in Project(inventory.Project)) yield return item;
         foreach (var item in Health(inventory.Health)) yield return item;
         if (!view.Selection.Filters.IsEmpty)
             yield return new Field("Filters", string.Join(" · ", view.Selection.Filters.Select(Line)));
@@ -31,22 +31,23 @@ internal static class ContentViews
         foreach (var group in InventoryPresentation.Group(view))
         {
             yield return EntrySection($"Mods · {Line(group.Name)}", group.Rows.Length, selectable,
-                ["Mod", "Side", "Source", "Pinned"], group.Rows.Select(row =>
+                ["Mod", "Side", "Source", "Pinned", "Filename"], group.Rows.Select(row =>
                 {
                     var mod = view.Mods[row.Index];
                     var name = row.InvalidCategory is null ? mod.Item.Name : $"{mod.Item.Name} (unknown category {row.InvalidCategory})";
-                    return new Row(mod.Number, name, row.Side, mod.Item.Source.ToString(), mod.Item.Pinned == true ? "yes" : "");
+                    return new Row(mod.Number, name, row.Side, mod.Item.Source.ToString(),
+                        mod.Item.Pinned == true ? "yes" : "", mod.Item.Filename);
                 }));
         }
         if (!view.ActiveResources.IsEmpty)
             yield return EntrySection("Active resource packs", view.ActiveResources.Length, selectable,
-                ["Resource pack", "Priority", "Source"], view.ActiveResources.Select(row =>
+                ["Resource pack", "Priority", "Source", "Filename"], view.ActiveResources.Select(row =>
                     new Row(row.Number, row.Item.Name, row.Item.Priority, row.Item.Source switch
                     {
                         ActiveResourceSource.Builtin => "Built-in",
                         ActiveResourceSource.Missing => "File not found",
                         _ => row.Item.Source.ToString()
-                    })));
+                    }, row.Item.Filename)));
         if (!view.InactiveResources.IsEmpty)
             yield return Files("Inactive resource packs", view.InactiveResources, selectable);
         if (!view.Shaders.IsEmpty) yield return Files("Shaders", view.Shaders, selectable);

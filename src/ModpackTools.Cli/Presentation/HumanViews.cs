@@ -46,7 +46,7 @@ internal static class HumanViews
         DiffView diff => ContentViews.Diff(diff)
     };
 
-    private static IEnumerable<IComponent> Project(PublicProject project) => [
+    internal static IEnumerable<IComponent> Project(PublicProject project) => [
         new Title(Line(project.Name ?? project.Id)),
         new Field("ID", project.Id), new Field("Version", Line(project.Version)),
         new Field("Minecraft", Line(project.Minecraft)),

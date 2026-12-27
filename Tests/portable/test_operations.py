@@ -42,12 +42,13 @@ def verify(exe, root, supplied_tool, contracts):
     for key in ("MODPACKTOOLS_PROJECT", "MODPACKTOOLS_CORE_PATH", "R3CLI_CONFIG"):
         env.pop(key, None)
 
-    def invoke(*args, human=True, expected=0):
+    def invoke(*args, human=True, expected=0, visible=()):
         mode = ["--human", "--json"] if human else []
         process = subprocess.run([exe, *mode, *args], env=env, cwd=root, stdin=subprocess.DEVNULL,
                                  capture_output=True, timeout=120)
         assert process.returncode == expected, (args, process)
         assert bool(process.stderr) == human and b"\x1b" not in process.stderr, (args, process)
+        assert all(text in process.stderr.decode("utf-8") for text in visible), (args, process.stderr)
         result = json.loads(process.stdout)
         assert result["schema_version"] == 1 and result["ok"] == (expected == 0), (args, result)
         return result
@@ -111,7 +112,8 @@ def verify(exe, root, supplied_tool, contracts):
     with zipfile.ZipFile(jar, "w") as archive:
         archive.writestr("fabric.mod.json", json.dumps(dict(
             schemaVersion=1, id="example", name="Example", version="1.0.0", environment="*")))
-    item = invoke("content", "list", "--type=mod")["data"]["inventory"]["items"][0]
+    listing = invoke("content", "list", "--type=mod", visible=("test", "1.20.1", "Offline Á", "example.jar"))
+    item = listing["data"]["inventory"]["items"][0]
     assert item["name"] == "Example" and item["number"] == 1 and item["source"] == "local", item
     assert invoke("mod", "set-side", "client", "1")["data"]["transaction"]["applied"]
     assert invoke("content", "list", "--type", "mod")["data"]["inventory"]["items"][0]["side"] == "client"
