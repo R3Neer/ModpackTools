@@ -42,8 +42,7 @@ internal static class ProjectCreationCommand
         using var output = new ProjectCreationResponse(command, arguments, root, includePresentation);
         var result = await ProjectCreation.ExecuteAsync(root, request, new(false, null, "unresolved", null), Environment.ProcessPath!, cancellation: cancellation,
             prepareOutput: output.PrepareAsync,
-            resolveTool: () => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-                Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68")).ConfigureAwait(false);
+            resolveTool: () => PackwizRefresh.ResolveForConfiguration(configurationDirectory)).ConfigureAwait(false);
         return output.Finish(result);
     }
 }

@@ -19,17 +19,12 @@ internal static class ContentMutationCommand
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effectiveId);
         // Advanced host bootstrap namespace, kept stable across configuration/cache
         // relocations. Installed launchers will retain this value across updates.
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new TransactionResponse(command, arguments, request.DryRun, project.Root);
-        var result = await ContentOperation.ExecuteAsync(project, request, configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
+        var result = await ContentOperation.ExecuteAsync(project, request, configurationDirectory, state, DateTimeOffset.UtcNow,
             ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: includePresentation ? output.PrepareContentAsync : output.PrepareAsync<ContentPlan>).ConfigureAwait(false);
         return output.Finish(result);
-        PackwizObservation ResolveTool()
-        {
-            var configured = ConfigurationReader.ReadPackwizPath(configurationDirectory);
-            return PackwizRefresh.Resolve(configured, Environment.GetEnvironmentVariable("PATH"), Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
-        }
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 
     internal static ContentOperationRequest Parse(string[] arguments)

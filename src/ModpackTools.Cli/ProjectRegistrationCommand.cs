@@ -36,10 +36,9 @@ internal static class ProjectRegistrationCommand
             options.GetValueOrDefault("display-name"), options.GetValueOrDefault("display-version"), options.GetValueOrDefault("output-name"));
         ProjectRegistration.ValidateRequest(request);
         var root = ConfigurationReader.ReadRoot(Path.GetFullPath(configurationDirectory));
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new ProjectRegistrationResponse(command, arguments, root, includePresentation);
-        var result = await ProjectRegistration.ExecuteAsync(root, request, Path.GetFullPath(state), cancellation,
+        var result = await ProjectRegistration.ExecuteAsync(root, request, state, cancellation,
             prepareOutput: output.PrepareAsync).ConfigureAwait(false);
         return output.Finish(result);
     }

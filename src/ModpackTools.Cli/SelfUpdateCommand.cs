@@ -23,7 +23,7 @@ internal static class SelfUpdateCommand
         var host = Environment.ProcessPath ?? throw Invalid("Native executable location is unavailable");
         var directory = Path.GetDirectoryName(host)!; var parent = Path.GetDirectoryName(directory);
         var build = Path.GetFileName(directory);
-        if (!Path.GetFileName(host).Equals("modpacktools.exe", StringComparison.OrdinalIgnoreCase) || parent is null
+        if (!Path.GetFileName(host).Equals(HostPlatform.Executable("modpacktools"), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || parent is null
             || !Path.GetFileName(parent).Equals("versions", StringComparison.OrdinalIgnoreCase) || build.Length != 64 || !build.All(Uri.IsHexDigit))
             throw new DomainException("SelfUpdate.NotManaged", "This executable is not in a managed native installation", "install a verified native package with modpacktools-setup install --root DIRECTORY first", "ObjectNotFound", host);
         var root = Path.GetDirectoryName(parent)!; NativeControlGeneration current; NativeLaunchPin ownPin; NativeInstallationOwner owner;
@@ -37,8 +37,7 @@ internal static class SelfUpdateCommand
         }
         using (ownPin)
         {
-            var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+            var state = ToolPaths.StateHome;
             NativeRelease? release = null; string targetVersion, source, sha; string? targetBuild;
             var available = true; var notice = ""; var upToDate = false;
             if (options.Package is not null)
@@ -95,7 +94,7 @@ internal static class SelfUpdateCommand
                 foreach (var key in error.Data.Keys) wrapped.Data[key] = error.Data[key]; throw wrapped;
             }
             return Emit(new("self-update", installed.ControlSwitched ? "updated" : "current", current.Current.Version, installed.Version,
-                root, source, true, installed.ControlSwitched ? "Open a new Nushell session to load the installed version." : "The selected package is already active.", false, null, installed));
+                root, source, true, installed.ControlSwitched ? "Run modpack again to use the installed version. Reload the optional Nushell module if it is already imported." : "The selected package is already active.", false, null, installed));
         }
 
         CommandResult Emit(SelfUpdatePresentation presentation)

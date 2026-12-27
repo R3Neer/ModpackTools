@@ -25,15 +25,13 @@ internal static class PinCommand
         if (selectors.Count == 0) throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", $"modpack content {arguments[0]} <selector...>");
         var effective = ProjectSelection.EffectiveId(requestedProject, activeProject);
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effective);
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
         var result = await ContentPinning.ExecuteAsync(project, new(selectors.ToImmutable(), arguments[0].Equals("pin", StringComparison.OrdinalIgnoreCase), dryRun),
-            configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow, ResolveTool, Environment.ProcessPath!, cancellation: cancellation,
+            configurationDirectory, state, DateTimeOffset.UtcNow, ResolveTool, Environment.ProcessPath!, cancellation: cancellation,
             prepareOutput: output.PrepareAsync<ImmutableArray<string>>).ConfigureAwait(false);
         return output.Finish(result);
 
-        PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-            Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 }

@@ -44,8 +44,7 @@ internal static class ConfigurationCommand
             if (name == "root") presentation = new("configuration", name, ConfigurationReader.ReadRoot(configurationDirectory), null);
             else
             {
-                var tool = PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-                    Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+                var tool = PackwizRefresh.ResolveForConfiguration(configurationDirectory);
                 presentation = new("configuration", name, tool.Available ? tool.Path! : "Not found", tool.Source);
             }
             cancellation.ThrowIfCancellationRequested();

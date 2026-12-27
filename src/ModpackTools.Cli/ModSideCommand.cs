@@ -26,13 +26,11 @@ internal static class ModSideCommand
         var effective = ProjectSelection.EffectiveId(requestedProject, activeProject);
         configurationDirectory = Path.GetFullPath(configurationDirectory);
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effective);
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
-        var result = await ModSideOperation.ExecuteAsync(project, new([.. values.Skip(2)], values[1], dryRun), configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
+        var result = await ModSideOperation.ExecuteAsync(project, new([.. values.Skip(2)], values[1], dryRun), configurationDirectory, state, DateTimeOffset.UtcNow,
             ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: output.PrepareAsync<string>).ConfigureAwait(false);
         return output.Finish(result);
-        PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-            Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 }

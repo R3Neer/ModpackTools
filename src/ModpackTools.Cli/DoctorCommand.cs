@@ -27,11 +27,10 @@ internal static class DoctorCommand
         if (values.Count != 0) throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", "modpack doctor [--fix] [--yes]",
             targetData: values.Count == 1 ? new TextTarget(values[0]) : new TextListTarget([.. values]));
         if (switches.Contains("yes") && !switches.Contains("fix")) throw new DomainException("Option.RequiredCombination", "Option '--yes' requires '--fix'", "modpack doctor --fix --yes");
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         var observedConfiguration = scope == DoctorRepairScope.Project ? ConfigurationStore.Observe(configurationDirectory) : null;
         DoctorProjectReviewPresentation? presentation = null;
-        var report = scope == DoctorRepairScope.Environment ? ReadEnvironment() : await Doctor.ReadAsync(Path.GetFullPath(configurationDirectory), Path.GetFullPath(state), AppContext.BaseDirectory,
+        var report = scope == DoctorRepairScope.Environment ? ReadEnvironment() : await Doctor.ReadAsync(Path.GetFullPath(configurationDirectory), state, AppContext.BaseDirectory,
             requestedProject, activeProject, DateTimeOffset.UtcNow, Environment.ProcessPath!, switches.Contains("details"), cancellation: cancellation).ConfigureAwait(false);
         var originalReport = report;
         using var output = new NativeOutputBuffer("Doctor", "reduce diagnostic detail before retrying");
@@ -49,7 +48,7 @@ internal static class DoctorCommand
                 try { project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory), new(100000, 10000), cancellation), ProjectSelection.EffectiveId(requestedProject, activeProject)); }
                 catch (DomainException) when (scope != DoctorRepairScope.Project) { /* The default report retains the selection/root failure. */ }
             }
-            repair = await DoctorRepair.ExecuteAsync(configurationDirectory, Path.GetFullPath(state), Path.GetTempPath(),
+            repair = await DoctorRepair.ExecuteAsync(configurationDirectory, state, Path.GetTempPath(),
                 Environment.ProcessPath!, project, new(switches.Contains("yes"), switches.Contains("dry-run"), switches.Contains("strict"), switches.Contains("allow-downgrade"), scope),
                 DateTimeOffset.UtcNow, cancellation, (receipt, token) =>
                 {
@@ -59,7 +58,7 @@ internal static class DoctorCommand
             {
                 try
                 {
-                    report = scope == DoctorRepairScope.Environment ? ReadEnvironment() : await Doctor.ReadAsync(configurationDirectory, Path.GetFullPath(state), AppContext.BaseDirectory, requestedProject, activeProject,
+                    report = scope == DoctorRepairScope.Environment ? ReadEnvironment() : await Doctor.ReadAsync(configurationDirectory, state, AppContext.BaseDirectory, requestedProject, activeProject,
                     DateTimeOffset.UtcNow, Environment.ProcessPath!, switches.Contains("details"), cancellation: cancellation).ConfigureAwait(false);
                 }
                 catch (Exception error) when (error is DomainException or IOException or UnauthorizedAccessException or OperationCanceledException)
@@ -93,8 +92,7 @@ internal static class DoctorCommand
         }
         DoctorReport ReadEnvironment()
         {
-            var tool = PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-                Path.Combine(configurationDirectory, "tools", "packwiz", DependencyPackage.Packwiz.Version, "packwiz.exe"), DependencyPackage.Packwiz.Version);
+            var tool = PackwizRefresh.ResolveForConfiguration(configurationDirectory);
             return new([new("PACKWIZ", tool.Available ? "pass" : "fail", "Executable", tool.Available ? "Available" : "Not found", tool.Path ?? "", [])]);
         }
 

@@ -32,14 +32,13 @@ internal static class BuildCommand
         }
         var effective = ProjectSelection.EffectiveId(requestedProject, activeProject); configurationDirectory = Path.GetFullPath(configurationDirectory);
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effective);
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         var dryRun = switches.Contains("dry-run"); using var output = new BuildResponse(command, arguments, project.Root, includePresentation);
         var result = await BuildOperation.ExecuteAsync(project, new(switches.Contains("no-refresh"), switches.Contains("keep-old"), switches.Contains("raw-log"), switches.Contains("strict"), dryRun),
-            configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow, ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: output.PrepareAsync).ConfigureAwait(false);
+            configurationDirectory, state, DateTimeOffset.UtcNow, ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: output.PrepareAsync).ConfigureAwait(false);
         if (switches.Contains("open") && !dryRun)
         {
-            try { using var process = ModpackTools.Core.Processes.WindowsProcess.StartNew(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false, ArgumentList = { "/select," + result.Result.Path } }); }
+            try { using var process = WindowsProcess.StartNew(RevealArchive(result.Result.Path)); }
             catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or DomainException)
             {
                 result = result with
@@ -50,7 +49,16 @@ internal static class BuildCommand
             }
         }
         return output.Finish(result);
-        PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-            Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
+    }
+
+    private static ProcessStartInfo RevealArchive(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+            { UseShellExecute = false, ArgumentList = { "/select," + path } };
+        if (OperatingSystem.IsMacOS())
+            return new("/usr/bin/open") { UseShellExecute = false, ArgumentList = { "-R", path } };
+        return new("/usr/bin/xdg-open") { UseShellExecute = false, ArgumentList = { Path.GetDirectoryName(path)! } };
     }
 }

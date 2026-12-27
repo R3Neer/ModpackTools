@@ -27,18 +27,17 @@ internal static class ClassificationCommand
         if (clearAssignments && !remove) throw new DomainException("Option.ForbiddenCombination", "--clear-assignments is only valid for category remove", "modpack category remove --help");
         var effective = ProjectSelection.EffectiveId(requestedProject, activeProject);
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effective);
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         if (remove)
         {
             using var removalOutput = new TransactionResponse(command, arguments, dryRun, project.Root);
-            var removed = await CategoryRemoval.ExecuteAsync(project, new(values.ToImmutable(), clearAssignments, dryRun), configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
+            var removed = await CategoryRemoval.ExecuteAsync(project, new(values.ToImmutable(), clearAssignments, dryRun), configurationDirectory, state, DateTimeOffset.UtcNow,
                 cancellation: cancellation, prepareOutput: removalOutput.PrepareAsync<ImmutableArray<string>>).ConfigureAwait(false);
             return removalOutput.Finish(removed);
         }
         var request = new ContentClassificationRequest(values.Skip(assign ? 1 : 0).ToImmutableArray(), assign ? values[0] : "unclassified", dryRun);
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
-        var result = await ContentClassification.ExecuteAsync(project, request, configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
+        var result = await ContentClassification.ExecuteAsync(project, request, configurationDirectory, state, DateTimeOffset.UtcNow,
             cancellation: cancellation, prepareOutput: output.PrepareAsync<string>).ConfigureAwait(false);
         return output.Finish(result);
     }

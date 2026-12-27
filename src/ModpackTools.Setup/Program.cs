@@ -76,8 +76,7 @@ try
         Console.WriteLine(JsonSerializer.Serialize(package, SetupJson.Default.NativePackageBuild)); return 0;
     }
     var root = Required("--root"); applicationRoot = Path.GetFullPath(root);
-    var state = options.GetValueOrDefault("--state") ?? Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+    var state = options.GetValueOrDefault("--state") ?? ToolPaths.StateHome;
     if (command == "cleanup")
     {
         var retirement = await NativeRetirement.CollectAsync(root, state, cancellation.Token, Progress).ConfigureAwait(false);

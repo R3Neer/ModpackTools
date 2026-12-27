@@ -35,8 +35,7 @@ public static partial class Doctor
             PackwizObservation? packwiz = null;
             try
             {
-                packwiz = PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-                    Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+                packwiz = PackwizRefresh.ResolveForConfiguration(configurationDirectory);
             }
             catch (Exception error) when (Recoverable(error)) { Add("PACKWIZ", "fail", "Executable", "Configuration is invalid", error.Message); }
             if (packwiz is not null)
@@ -80,7 +79,7 @@ public static partial class Doctor
                     try { health = await ProjectHealth.ReadAsync(selected, configurationDirectory, now, limits: limits.Health, cancellation: cancellation).ConfigureAwait(false); }
                     catch (Exception error) when (Recoverable(error)) { healthError = error; }
             }
-            var git = FindExecutable("git.exe");
+            var git = HostPlatform.FindExecutable("git", Environment.GetEnvironmentVariable("PATH"));
             if (git is null) Add("OPTIONAL", "warn", "Git", "Not found");
             else
             {
@@ -143,12 +142,6 @@ public static partial class Doctor
     }
     internal static bool Recoverable(Exception error) => error is DomainException domain ? domain.Id != "ModpackTools.Core.OperationCancelled" && domain.Data["ModpackTools.RetainStage"] is not true
         : error is IOException or UnauthorizedAccessException or FormatException or ArgumentException;
-    private static string? FindExecutable(string filename)
-    {
-        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Take(10000))
-            try { var path = Path.GetFullPath(Path.Combine(entry.Trim('"'), filename)); if (File.Exists(path)) return path; } catch (Exception error) when (error is ArgumentException or NotSupportedException) { }
-        return null;
-    }
     private static (bool Writable, string? CleanupFailure) Probe(string directory)
     {
         var path = Path.Combine(directory, ".write-test-" + Guid.NewGuid().ToString("N")); var owned = false; var writable = false; string? cleanup = null;

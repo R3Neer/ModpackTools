@@ -19,10 +19,9 @@ internal static class DiffCommand
             targetData: arguments.Length == 1 ? new TextTarget(arguments[0]) : new TextListTarget(arguments));
         var effective = ProjectSelection.EffectiveId(requestedProject, activeProject); configurationDirectory = Path.GetFullPath(configurationDirectory);
         var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effective);
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new NativeOutputBuffer("Diff", "reduce the compared project");
-        var result = await ProjectDiff.CompareAsync(project, configurationDirectory, Path.GetFullPath(state), ResolveTool, Environment.ProcessPath!,
+        var result = await ProjectDiff.CompareAsync(project, configurationDirectory, state, ResolveTool, Environment.ProcessPath!,
             cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
         if (!result.Diagnostics.IsEmpty) Serialize(result.Result, ResponseDiagnostics.Bounded(result.Diagnostics, project.Root));
         return output.Finish(new DiffView(PublicProject.From(project), result.Result, ResponseDiagnostics.Bounded(result.Diagnostics, project.Root)));
@@ -67,7 +66,6 @@ internal static class DiffCommand
                 if (items.Length > 1) writer.WriteEndArray();
             }
         }
-        PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
-            Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
+        PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
     }
 }

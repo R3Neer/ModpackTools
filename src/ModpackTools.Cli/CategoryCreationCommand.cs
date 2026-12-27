@@ -39,11 +39,10 @@ internal static class CategoryCreationCommand
             if (!int.TryParse(orderText, NumberStyles.Integer, CultureInfo.CurrentCulture, out var parsed)) throw new DomainException("Option.InvalidOrder", $"Category order '{orderText}' is not an integer", "--order <integer>", target: orderText);
             order = parsed;
         }
-        var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME");
-        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+        var state = ToolPaths.StateHome;
         using var output = new CategoryCreationResponse(command, arguments, project.Root);
         var result = await CategoryCreation.ExecuteAsync(project, new(values[0], options.GetValueOrDefault("name"), order), configurationDirectory,
-            Path.GetFullPath(state), DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: output.PrepareAsync).ConfigureAwait(false);
+            state, DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: output.PrepareAsync).ConfigureAwait(false);
         return output.Finish(result);
     }
 }
