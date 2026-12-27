@@ -13,18 +13,18 @@ public static class NativeInstallationRoot
     public static NativeInstallationOwner Create(string root, string? nuExecutable = null)
     {
         root = Path.GetFullPath(root); nuExecutable = ResolveNuExecutable(nuExecutable);
-        ValidateEncoding(root); WindowsProjectIdentity.GuardAncestors(root);
+        ValidateEncoding(root); DirectoryIdentity.GuardAncestors(root);
         if (!Directory.Exists(Path.GetDirectoryName(root))) throw Error("ParentMissing", "Create or select the explicit application parent directory first", root);
-        if (!WindowsDirectoryReservation.TryCreate(root)) throw Error("RootOccupied", "A new installation requires an unused explicit application directory", root);
+        if (!DirectoryReservation.TryCreate(root)) throw Error("RootOccupied", "A new installation requires an unused explicit application directory", root);
         try
         {
-            using var identity = WindowsProjectIdentity.Open(root); ValidateEncoding(identity.Value.CanonicalRoot);
+            using var identity = DirectoryIdentity.Open(root); ValidateEncoding(identity.Value.CanonicalRoot);
             var owner = new NativeInstallationOwner(1, Guid.NewGuid().ToString("N"), identity.Value, nuExecutable, 1);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(owner, NativeRootJson.Default.NativeInstallationOwner);
             using (var output = new FileStream(Path.Combine(root, "installation.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { output.Write(bytes); output.Flush(flushToDisk: true); }
             foreach (var name in new[] { "bin", "versions", "control", "pins" })
-                if (!WindowsDirectoryReservation.TryCreate(Path.Combine(root, name))) throw Error("RootChanged", "Installation layout changed while it was initialized", root);
+                if (!DirectoryReservation.TryCreate(Path.Combine(root, name))) throw Error("RootChanged", "Installation layout changed while it was initialized", root);
             identity.AssertCurrent(); return owner;
         }
         catch (Exception error)
@@ -37,12 +37,12 @@ public static class NativeInstallationRoot
 
     public static NativeInstallationOwner Read(string root)
     {
-        using var identity = WindowsProjectIdentity.Open(root); identity.AssertDefaultStreamOnly();
-        var path = Path.Combine(identity.Value.CanonicalRoot, "installation.json"); WindowsProjectIdentity.GuardAncestors(path);
+        using var identity = DirectoryIdentity.Open(root); identity.AssertDefaultStreamOnly();
+        var path = Path.Combine(identity.Value.CanonicalRoot, "installation.json"); DirectoryIdentity.GuardAncestors(path);
         try
         {
             using var stream = TransactionFiles.OpenRead(path);
-            WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, 32768, path, defaultStreamOnly: true);
+            DirectoryIdentity.AssertStreamBytes(stream.SafeFileHandle, 32768, path, defaultStreamOnly: true);
             if (stream.Length > 32768) throw Error("InvalidOwner", "Installation owner exceeds its byte quota", path);
             var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
             using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 8 }); var value = document.RootElement;
@@ -63,7 +63,7 @@ public static class NativeInstallationRoot
 
     public static async Task<NativeInstallationLease> AcquireAsync(string root)
     {
-        var owner = Read(root); var identity = WindowsProjectIdentity.Open(owner.Root.CanonicalRoot);
+        var owner = Read(root); var identity = DirectoryIdentity.Open(owner.Root.CanonicalRoot);
         NamedProjectLease? lease = null;
         try
         {
@@ -81,7 +81,7 @@ public static class NativeInstallationRoot
             return "";
         var absolute = Path.GetFullPath(executable);
         ValidateEncoding(absolute);
-        WindowsProjectIdentity.GuardAncestors(absolute);
+        DirectoryIdentity.GuardAncestors(absolute);
         if (!File.Exists(absolute)) throw Error("NuMissing", "Select the existing native Nushell executable", absolute);
         return absolute;
     }
@@ -91,7 +91,7 @@ public static class NativeInstallationRoot
         var expected = new HashSet<string>(["installation.json", "bin", "versions", "control", "pins"], StringComparer.Ordinal);
         foreach (var entry in Directory.EnumerateFileSystemEntries(root))
         {
-            WindowsProjectIdentity.GuardAncestors(entry); var name = Path.GetFileName(entry);
+            DirectoryIdentity.GuardAncestors(entry); var name = Path.GetFileName(entry);
             if (!expected.Remove(name) || (File.GetAttributes(entry) & FileAttributes.Directory) != (name == "installation.json" ? 0 : FileAttributes.Directory))
                 throw Error("InvalidOwner", "Installation root contains unknown contents or topology", entry);
         }
@@ -119,11 +119,11 @@ public static class NativeInstallationRoot
 
 public sealed class NativeInstallationLease : IAsyncDisposable
 {
-    private readonly WindowsProjectIdentity identity;
+    private readonly DirectoryIdentity identity;
     private readonly NamedProjectLease lease;
     private int disposed;
     public NativeInstallationOwner Owner { get; }
-    internal NativeInstallationLease(NativeInstallationOwner owner, WindowsProjectIdentity identity, NamedProjectLease lease)
+    internal NativeInstallationLease(NativeInstallationOwner owner, DirectoryIdentity identity, NamedProjectLease lease)
     { Owner = owner; this.identity = identity; this.lease = lease; }
     public void AssertCurrent()
     {
@@ -152,16 +152,16 @@ public sealed class NativeInstallationLease : IAsyncDisposable
         var root = Owner.Root.CanonicalRoot;
         NativeRetirement.AssertAvailable(root, current.BuildId);
         var version = Path.Combine(root, "versions", current.BuildId);
-        using var versionIdentity = WindowsProjectIdentity.Open(version);
+        using var versionIdentity = DirectoryIdentity.Open(version);
         if (versionIdentity.Value.FileIdentity != current.FileIdentity) throw NativeInstallationRoot.Error("VersionChanged", "Active version directory identity changed", version);
         _ = NativePackageArchive.OpenInstalled(version, current);
-        var path = Path.Combine(root, "pins", current.BuildId + ".lease"); WindowsProjectIdentity.GuardAncestors(path);
+        var path = Path.Combine(root, "pins", current.BuildId + ".lease"); DirectoryIdentity.GuardAncestors(path);
         if (!File.Exists(path))
         { using var created = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None); created.Flush(flushToDisk: true); }
         var pin = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            WindowsProjectIdentity.AssertStreamBytes(pin.SafeFileHandle, 0, path, defaultStreamOnly: true);
+            DirectoryIdentity.AssertStreamBytes(pin.SafeFileHandle, 0, path, defaultStreamOnly: true);
             if (pin.Length != 0) throw NativeInstallationRoot.Error("InvalidPin", "Version admission pin must be empty", path);
             AssertCurrent(); versionIdentity.AssertCurrent(); return new(current, versionIdentity.Value, Owner.NuExecutable, pin);
         }

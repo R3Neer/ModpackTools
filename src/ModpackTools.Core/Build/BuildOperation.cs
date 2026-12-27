@@ -93,7 +93,7 @@ public static partial class BuildOperation
             finally
             {
                 if (!retain && File.Exists(temporary))
-                    try { WindowsProjectIdentity.GuardAncestors(temporary); File.Delete(temporary); }
+                    try { DirectoryIdentity.GuardAncestors(temporary); File.Delete(temporary); }
                     catch (Exception error) when (failure is not null && error is IOException or UnauthorizedAccessException) { failure.Data["BuildTemporaryCleanup"] = error.Message; }
             }
             void AddLog(NativeToolResult result)

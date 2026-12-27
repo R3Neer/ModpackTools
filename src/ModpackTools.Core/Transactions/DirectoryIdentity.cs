@@ -8,16 +8,16 @@ namespace ModpackTools.Core.Transactions;
 
 public sealed record ProjectPhysicalIdentity(string CanonicalRoot, string FileIdentity);
 
-internal sealed partial class WindowsProjectIdentity : IDisposable
+internal sealed partial class DirectoryIdentity : IDisposable
 {
     private readonly SafeFileHandle handle;
     internal SafeFileHandle Handle => handle;
     public ProjectPhysicalIdentity Value { get; }
-    private WindowsProjectIdentity(SafeFileHandle handle, ProjectPhysicalIdentity value) { this.handle = handle; Value = value; }
+    private DirectoryIdentity(SafeFileHandle handle, ProjectPhysicalIdentity value) { this.handle = handle; Value = value; }
 
     public static ProjectPhysicalIdentity Inspect(string root) { using var opened = Open(root); return opened.Value; }
 
-    public static unsafe WindowsProjectIdentity Open(string root)
+    public static unsafe DirectoryIdentity Open(string root)
     {
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {

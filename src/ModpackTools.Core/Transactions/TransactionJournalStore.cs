@@ -86,7 +86,7 @@ internal static class TransactionJournalStore
     }
     private static JsonDocument Read(string path, TransactionLimits limits)
     {
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         try
         {
             using var file = TransactionFiles.OpenRead(path);
@@ -99,7 +99,7 @@ internal static class TransactionJournalStore
     }
     private static void Write(string path, TransactionLimits limits, Action<Utf8JsonWriter> write)
     {
-        WindowsProjectIdentity.GuardAncestors(path); var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; var owned = false;
+        DirectoryIdentity.GuardAncestors(path); var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; var owned = false;
         using var parent = OperatingSystem.IsWindows() ? null : PosixFileSystem.OpenParent(path);
         var leaf = Path.GetFileName(temporary);
         try
@@ -117,7 +117,7 @@ internal static class TransactionJournalStore
             }
             if (parent is null)
             {
-                WindowsProjectIdentity.GuardAncestors(path);
+                DirectoryIdentity.GuardAncestors(path);
                 File.Move(temporary, path, overwrite: true);
             }
             else PosixFileSystem.Publish(parent, leaf, Path.GetFileName(path), path, overwrite: true, temporaryIdentity!.Value);
@@ -140,7 +140,7 @@ internal static class TransactionJournalStore
     private static string Text(JsonElement row, string field) => row.GetProperty(field).ValueKind == JsonValueKind.String ? row.GetProperty(field).GetString()! : throw Invalid(null);
     private static string? NullableText(JsonElement row, string field) => row.GetProperty(field).ValueKind == JsonValueKind.Null ? null : Text(row, field);
     private static bool Digest(string value, bool upper) => value.Length == 64 && value.All(character => char.IsAsciiDigit(character) || (upper ? character is >= 'A' and <= 'F' : character is >= 'a' and <= 'f'));
-    internal static DomainException Invalid(string? path, string? details = null) => WindowsProjectIdentity.Error("InvalidJournal", "Transaction ownership or journal data is invalid", path, details);
+    internal static DomainException Invalid(string? path, string? details = null) => DirectoryIdentity.Error("InvalidJournal", "Transaction ownership or journal data is invalid", path, details);
     private static DomainException Limit(string path) => new("Transaction.JournalLimit", "Transaction journal exceeds its resource limits", "use bounded transaction quotas", "LimitsExceeded", path);
 
     private sealed class BoundedOutput(Stream output, long maximum, string path) : Stream

@@ -15,7 +15,7 @@ internal sealed class ManagedArtifactPaths(IEnumerable<string> destinations)
         // casing. A case-only match depends on the filesystem's lookup.
         if (candidates.Any(candidate => StringComparer.InvariantCulture.Equals(candidate, path))) return true;
 
-        var identity = WindowsProjectIdentity.TryReadRegularFileIdentity(path);
-        return identity is not null && candidates.Any(candidate => WindowsProjectIdentity.TryReadRegularFileIdentity(candidate) == identity);
+        var identity = DirectoryIdentity.TryReadRegularFileIdentity(path);
+        return identity is not null && candidates.Any(candidate => DirectoryIdentity.TryReadRegularFileIdentity(candidate) == identity);
     }
 }

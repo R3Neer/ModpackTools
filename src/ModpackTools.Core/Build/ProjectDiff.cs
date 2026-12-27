@@ -58,7 +58,7 @@ public static class ProjectDiff
             foreach (var item in new DirectoryInfo(dist).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = false }))
             {
                 cancellation.ThrowIfCancellationRequested(); if (++entries > 100000) throw new DomainException("Diff.ArtifactLimit", "Build directory exceeds its entry quota", "reduce the build history", "LimitsExceeded");
-                WindowsProjectIdentity.GuardAncestors(item.FullName);
+                DirectoryIdentity.GuardAncestors(item.FullName);
                 if (item is not FileInfo file || !file.Name.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) || file.Name.StartsWith(".modpacktools-", StringComparison.Ordinal)) continue;
                 if (latest is null || file.LastWriteTimeUtc > latest.LastWriteTimeUtc || file.LastWriteTimeUtc == latest.LastWriteTimeUtc && StringComparer.Ordinal.Compare(file.Name, latest.Name) < 0) latest = file;
             }

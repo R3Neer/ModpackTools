@@ -19,7 +19,7 @@ public static class NativeInstallationControl
 
     public static NativeControlGeneration? Read(string controlRoot)
     {
-        WindowsProjectIdentity.GuardAncestors(controlRoot);
+        DirectoryIdentity.GuardAncestors(controlRoot);
         if (!Directory.Exists(controlRoot)) throw Error("MissingControl", "Installation control directory does not exist", controlRoot);
         VerifyTopology(controlRoot);
         var path = Path.Combine(controlRoot, "current.json");
@@ -29,7 +29,7 @@ public static class NativeInstallationControl
             return null;
         }
         using var stream = TransactionFiles.OpenRead(path);
-        WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, MaximumControlBytes, path, defaultStreamOnly: true);
+        DirectoryIdentity.AssertStreamBytes(stream.SafeFileHandle, MaximumControlBytes, path, defaultStreamOnly: true);
         if (stream.Length > MaximumControlBytes) throw Error("ControlLimit", "Installation control exceeds its byte quota", path);
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
         try
@@ -54,9 +54,9 @@ public static class NativeInstallationControl
     {
         ArgumentNullException.ThrowIfNull(controlRoot); ArgumentNullException.ThrowIfNull(version);
         NativePackageArchive.Verify(version, cancellation: cancellation);
-        using var protectedVersion = WindowsProjectIdentity.Open(version.Directory);
+        using var protectedVersion = DirectoryIdentity.Open(version.Directory);
         if (protectedVersion.Value != version.Identity) throw Error("VersionChanged", "Selected version directory identity changed", version.Directory);
-        using var protectedControl = WindowsProjectIdentity.Open(controlRoot.CanonicalRoot);
+        using var protectedControl = DirectoryIdentity.Open(controlRoot.CanonicalRoot);
         if (protectedControl.Value != controlRoot) throw Error("ControlChanged", "Installation control directory identity changed", controlRoot.CanonicalRoot);
         var applicationRoot = Path.GetDirectoryName(controlRoot.CanonicalRoot)!;
         NativeRetirement.AssertAvailable(applicationRoot, version.Manifest.BuildId);
@@ -171,19 +171,19 @@ public static class NativeInstallationControl
 
     private static void VerifyTopology(string root)
     {
-        using var identity = WindowsProjectIdentity.Open(root); identity.AssertDefaultStreamOnly();
+        using var identity = DirectoryIdentity.Open(root); identity.AssertDefaultStreamOnly();
         foreach (var entry in Directory.EnumerateFileSystemEntries(root))
         {
-            WindowsProjectIdentity.GuardAncestors(entry); var name = Path.GetFileName(entry);
+            DirectoryIdentity.GuardAncestors(entry); var name = Path.GetFileName(entry);
             if (name == "current.json" && File.Exists(entry)) continue;
             if (name != "Nushell" || !Directory.Exists(entry)) throw Error("InvalidControl", "Installation control contains unknown contents", entry);
-            using var child = WindowsProjectIdentity.Open(entry); child.AssertDefaultStreamOnly();
+            using var child = DirectoryIdentity.Open(entry); child.AssertDefaultStreamOnly();
             foreach (var leaf in Directory.EnumerateFileSystemEntries(entry))
             {
-                WindowsProjectIdentity.GuardAncestors(leaf);
+                DirectoryIdentity.GuardAncestors(leaf);
                 if (Path.GetFileName(leaf) != "modpack.nu" || !File.Exists(leaf)) throw Error("InvalidControl", "Installation control contains unknown contents", leaf);
                 using var stream = TransactionFiles.OpenRead(leaf);
-                WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, MaximumControlBytes, leaf, defaultStreamOnly: true);
+                DirectoryIdentity.AssertStreamBytes(stream.SafeFileHandle, MaximumControlBytes, leaf, defaultStreamOnly: true);
             }
             child.AssertCurrent();
         }

@@ -15,4 +15,4 @@ These Linux x64 runs use .NET SDK 11.0.101, the bundled Packwiz archive and a wa
 | Current project | 11.041 | 10.259 | 44.924 | 43.834 |
 | Bind add request | 23.140 | 21.095 | 64.395 | 63.792 |
 
-There is no consistent startup penalty large enough to justify indexing eighteen routes. Linear dispatch avoids a second registry and leaves the editorial help JSON unloaded for ordinary commands. The primary benefit of the change is removing divergent copies of option parsing. Transaction receipts still reserve output capacity before committing when failure to report a mutation could mislead callers.
+There is no consistent startup penalty large enough to justify indexing this small route table. Linear dispatch avoids a second registry and leaves the editorial help JSON unloaded for ordinary commands. The primary benefit of the change is removing divergent copies of option parsing. Transaction receipts still reserve output capacity before committing when failure to report a mutation could mislead callers.

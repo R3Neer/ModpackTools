@@ -55,7 +55,7 @@ internal static partial class PosixFileSystem
             var canonical = ReadDirectoryPath(directory, absolute);
             using var current = OpenDirectory(canonical);
             if (!StatusOf(current, canonical).IsSameFile(status))
-                throw WindowsProjectIdentity.Error("ConcurrentChange", "Directory identity changed during canonicalization", absolute);
+                throw DirectoryIdentity.Error("ConcurrentChange", "Directory identity changed during canonicalization", absolute);
             return (directory, new(Path.TrimEndingDirectorySeparator(canonical), status.FileIdentity));
         }
         catch { directory.Dispose(); throw; }
@@ -109,7 +109,7 @@ internal static partial class PosixFileSystem
         {
             var after = StatusOf(handle, path);
             if (!after.IsRegular || !before.IsSameFile(after))
-                throw WindowsProjectIdentity.Error("ConcurrentChange", "File identity changed while it was opened", path);
+                throw DirectoryIdentity.Error("ConcurrentChange", "File identity changed while it was opened", path);
             if (shareRead) Lock(handle, path, shared: true);
             AssertNoResourceFork(handle, path);
             return new FileStream(handle, FileAccess.Read, 65536);
@@ -128,11 +128,11 @@ internal static partial class PosixFileSystem
         return Walk(new SafeFileHandle(descriptor, ownsHandle: true), "/", absolute, create);
     }
 
-    internal static SafeFileHandle OpenOwnedParent(WindowsProjectIdentity owner, string path, bool create = false)
+    internal static SafeFileHandle OpenOwnedParent(DirectoryIdentity owner, string path, bool create = false)
     {
         var root = owner.Value.CanonicalRoot;
         if (!TransactionFiles.IsBelow(path, root))
-            throw WindowsProjectIdentity.Error("UnsafePath", "Publication is outside its owned directory", path);
+            throw DirectoryIdentity.Error("UnsafePath", "Publication is outside its owned directory", path);
         int descriptor = OpenAt(Descriptor(owner.Handle), ".", DirectoryFlag | NoFollow | CloseOnExec, 0);
         if (descriptor < 0) throw Failure(root, Marshal.GetLastPInvokeError());
         var relative = Path.GetDirectoryName(path)![root.Length..];
@@ -203,7 +203,7 @@ internal static partial class PosixFileSystem
         return ReadEntry(parent, Path.GetFileName(absolute), absolute) is { IsRegular: true } && HostPlatform.IsExecutable(absolute);
     }
 
-    internal static IDisposable AcquireLease(string key, WindowsProjectIdentity? owner)
+    internal static IDisposable AcquireLease(string key, DirectoryIdentity? owner)
     {
         if (owner is not null)
         {
@@ -224,7 +224,7 @@ internal static partial class PosixFileSystem
         using var root = OpenDirectory(directory);
         var status = StatusOf(root, directory);
         if (status.User != uid || (status.Mode & OrdinaryPermissions) != PrivateDirectoryMode)
-            throw WindowsProjectIdentity.Error("LeaseFailed", "The POSIX lock namespace is not private to this user", directory);
+            throw DirectoryIdentity.Error("LeaseFailed", "The POSIX lock namespace is not private to this user", directory);
 
         var name = Source.TextHash.Compute(key) + ".lock";
         var path = Path.Combine(directory, name);
@@ -238,7 +238,7 @@ internal static partial class PosixFileSystem
         {
             var identity = StatusOf(file.SafeFileHandle, path);
             if (identity.User != uid || identity.Size != 0 || (identity.Mode & 0x3f) != 0)
-                throw WindowsProjectIdentity.Error("LeaseFailed", "The POSIX lock file is not privately owned", path);
+                throw DirectoryIdentity.Error("LeaseFailed", "The POSIX lock file is not privately owned", path);
             Lock(file.SafeFileHandle, path);
             return file;
         }
@@ -255,7 +255,7 @@ internal static partial class PosixFileSystem
             if (error == (Darwin ? 35 : 11))
             {
                 if (shared) throw new IOException("File is in use: " + path);
-                throw WindowsProjectIdentity.Error("Busy", "Another operation owns this project transaction", path);
+                throw DirectoryIdentity.Error("Busy", "Another operation owns this project transaction", path);
             }
             throw Failure(path, error);
         }
@@ -278,7 +278,7 @@ internal static partial class PosixFileSystem
         }
         AssertParent(parent, path);
         if (ReadEntry(parent, from, path) is not { IsRegular: true } current || !current.IsSameFile(source))
-            throw WindowsProjectIdentity.Error("ConcurrentChange", "Publication temporary identity changed", path);
+            throw DirectoryIdentity.Error("ConcurrentChange", "Publication temporary identity changed", path);
         Rename(parent, from, parent, to, path, overwrite);
     }
 
@@ -306,7 +306,7 @@ internal static partial class PosixFileSystem
             throw Failure(path, Marshal.GetLastPInvokeError());
     }
 
-    internal static void DeleteEmptyDirectory(WindowsProjectIdentity owner, string path)
+    internal static void DeleteEmptyDirectory(DirectoryIdentity owner, string path)
     {
         using var parent = OpenOwnedParent(owner, path);
         var leaf = Path.GetFileName(path);
@@ -359,7 +359,7 @@ internal static partial class PosixFileSystem
             try
             {
                 if (!StatusOf(handle, fullPath).IsSameFile(expected))
-                    throw WindowsProjectIdentity.Error("ConcurrentChange", "Cleanup directory identity changed", fullPath);
+                    throw DirectoryIdentity.Error("ConcurrentChange", "Cleanup directory identity changed", fullPath);
                 pending.Push(new(directory, name, fullPath, expected, handle, Enumerate(handle, fullPath).GetEnumerator()));
             }
             catch { handle.Dispose(); throw; }
@@ -371,7 +371,7 @@ internal static partial class PosixFileSystem
         var current = ReadEntry(parent, leaf, path);
         if (current is null) return;
         if (!current.Value.IsDirectory || !current.Value.IsSameFile(expected))
-            throw WindowsProjectIdentity.Error("ConcurrentChange", "Cleanup directory identity changed", path);
+            throw DirectoryIdentity.Error("ConcurrentChange", "Cleanup directory identity changed", path);
         if (UnlinkAt(Descriptor(parent), leaf, AtRemoveDirectory) != 0)
         {
             int error = Marshal.GetLastPInvokeError();
@@ -420,7 +420,7 @@ internal static partial class PosixFileSystem
         if (end <= 0) throw Failure(path, 22);
         try { return StrictUtf8.GetString(bytes[..end]); }
         catch (DecoderFallbackException)
-        { throw WindowsProjectIdentity.Error("UnsafePath", "File names must be representable as UTF-8", path); }
+        { throw DirectoryIdentity.Error("UnsafePath", "File names must be representable as UTF-8", path); }
     }
 
     private sealed record CleanupDirectory(SafeFileHandle Parent, string Leaf, string Path, EntryStatus Identity,
@@ -437,7 +437,7 @@ internal static partial class PosixFileSystem
     {
         using var current = OpenParent(path);
         if (!StatusOf(current, path).IsSameFile(StatusOf(parent, path)))
-            throw WindowsProjectIdentity.Error("ConcurrentChange", "Publication parent identity changed", path);
+            throw DirectoryIdentity.Error("ConcurrentChange", "Publication parent identity changed", path);
     }
 
     internal static void AssertStreamBytes(SafeFileHandle file, long maximum, string path)
@@ -457,10 +457,10 @@ internal static partial class PosixFileSystem
             // A resource fork is a separate data stream. A raw POSIX byte
             // copy cannot preserve it, and managed package hashes do not own it.
             if (GetDarwinAttribute(Descriptor(file), "com.apple.ResourceFork", 0, 0, 0, 0) >= 0)
-                throw WindowsProjectIdentity.Error("UnexpectedStream", "The file has an unsupported resource fork", path);
+                throw DirectoryIdentity.Error("UnexpectedStream", "The file has an unsupported resource fork", path);
             int error = Marshal.GetLastPInvokeError();
             if (error is not (93 or 45)) // ENOATTR or ENOTSUP
-                throw WindowsProjectIdentity.Error("StreamMetadataReadFailed", "File data streams could not be verified",
+                throw DirectoryIdentity.Error("StreamMetadataReadFailed", "File data streams could not be verified",
                     path, new Win32Exception(error).Message);
         }
     }
@@ -501,7 +501,7 @@ internal static partial class PosixFileSystem
         if ((status.Mode & TypeMask) == LinkType)
         {
             if (allowLink) return status;
-            throw WindowsProjectIdentity.Error("LinkedPath", "Transaction paths must not traverse symbolic links", path);
+            throw DirectoryIdentity.Error("LinkedPath", "Transaction paths must not traverse symbolic links", path);
         }
         if (!status.IsRegular && !status.IsDirectory) throw UnsupportedType(path);
         return status;
@@ -519,7 +519,7 @@ internal static partial class PosixFileSystem
 
     private static int Descriptor(SafeFileHandle handle) => handle.DangerousGetHandle().ToInt32();
     private static DomainException UnsupportedType(string path) =>
-        WindowsProjectIdentity.Error("UnsupportedTopology", "Transaction paths require regular files or directories", path);
+        DirectoryIdentity.Error("UnsupportedTopology", "Transaction paths require regular files or directories", path);
     private static Exception Failure(string path, int error) => error switch
     {
         Missing => new DirectoryNotFoundException("Directory does not exist: " + path),

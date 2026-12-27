@@ -29,7 +29,7 @@ public static class NativeReleaseUpdate
             if (NativeInstallationControl.Read(Path.Combine(root, "control"))?.Generation != expectedGeneration)
                 throw Error("GenerationChanged", "Installation changed before its update download started", root);
         }
-        using var temporary = WindowsProjectIdentity.Open(FileTreeTransaction.CanonicalFutureDirectory(Path.GetTempPath()));
+        using var temporary = DirectoryIdentity.Open(FileTreeTransaction.CanonicalFutureDirectory(Path.GetTempPath()));
         if (temporary.Value.CanonicalRoot.Equals(root, HostPlatform.PathComparison) || TransactionFiles.IsBelow(temporary.Value.CanonicalRoot, root))
             throw Error("UnsafePreparation", "Update download must remain outside the application tree", temporary.Value.CanonicalRoot);
         DownloadedDependency? downloaded = null; NativeInstallationResult? result = null; Exception? primary = null;
@@ -60,12 +60,12 @@ public static class NativeReleaseUpdate
             {
                 try
                 {
-                    temporary.AssertCurrent(); WindowsProjectIdentity.GuardAncestors(downloaded.Path);
+                    temporary.AssertCurrent(); DirectoryIdentity.GuardAncestors(downloaded.Path);
                     if (!string.Equals(Path.GetDirectoryName(downloaded.Path), temporary.Value.CanonicalRoot, HostPlatform.PathComparison))
                         throw Error("DownloadChanged", "Downloaded archive escaped its owned temporary parent", downloaded.Path);
                     using (var input = new FileStream(downloaded.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                     {
-                        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, downloaded.Length, downloaded.Path, defaultStreamOnly: true);
+                        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, downloaded.Length, downloaded.Path, defaultStreamOnly: true);
                         if (input.Length != downloaded.Length || NativePackageArchive.Copy(input, Stream.Null, downloaded.Length, CancellationToken.None) != downloaded.Sha256)
                             throw Error("DownloadChanged", "Downloaded archive changed before cleanup", downloaded.Path);
                     }

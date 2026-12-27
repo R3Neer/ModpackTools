@@ -28,7 +28,7 @@ public static class DependencyInstaller
             || !StringComparer.OrdinalIgnoreCase.Equals(executable.Sha256, package.ExecutableSha256))
             throw Error("PreparedPackageInvalid", "Prepared dependency does not match its trusted metadata", prepared.Directory);
         cancellation.ThrowIfCancellationRequested();
-        using var sourceIdentity = WindowsProjectIdentity.Open(prepared.Directory);
+        using var sourceIdentity = DirectoryIdentity.Open(prepared.Directory);
         var sourceDirectory = sourceIdentity.Value.CanonicalRoot;
         targetDirectory = FileTreeTransaction.CanonicalFutureDirectory(targetDirectory);
         stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);

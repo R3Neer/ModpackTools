@@ -17,7 +17,7 @@ public static partial class ProjectReader
     {
         var root = Path.GetFullPath(projectDirectory);
         var path = Path.Combine(root, ".modpack", "project.psd1");
-        if (!OperatingSystem.IsWindows()) WindowsProjectIdentity.GuardAncestors(path);
+        if (!OperatingSystem.IsWindows()) DirectoryIdentity.GuardAncestors(path);
         if (!File.Exists(path))
             throw new DomainException("Project.DescriptorNotFound", $"Project descriptor '{path}' does not exist", "restore '.modpack/project.psd1' or register a valid project", "ObjectNotFound", path);
         PsdTable descriptor;
@@ -36,7 +36,7 @@ public static partial class ProjectReader
         if (!Identity().IsMatch(id))
             throw new DomainException("Project.InvalidId", $"Project ID '{id}' in '{path}' is invalid; allowed characters: lowercase letters, numbers, hyphens", "edit the Id field in .modpack/project.psd1", "InvalidData", targetData: DataScalars.Target(descriptor.Entries["Id"]));
         var manifestPath = Path.Combine(root, "pack.toml");
-        if (!OperatingSystem.IsWindows()) WindowsProjectIdentity.GuardAncestors(manifestPath);
+        if (!OperatingSystem.IsWindows()) DirectoryIdentity.GuardAncestors(manifestPath);
         if (!File.Exists(manifestPath))
             throw new DomainException("Project.ManifestNotFound", $"Packwiz manifest '{manifestPath}' does not exist", "restore pack.toml or recreate the project", "ObjectNotFound", manifestPath);
         TomlDocument manifest;
@@ -75,7 +75,7 @@ public static partial class ProjectReader
         if (!TransactionFiles.IsBelow(path, root))
             throw new DomainException("Project.InvalidIndexPath", $"Packwiz index path '{index}' escapes project root '{Path.TrimEndingDirectorySeparator(root)}'",
                 "repair the [index] file value in pack.toml", "InvalidData", index);
-        if (!OperatingSystem.IsWindows()) WindowsProjectIdentity.GuardAncestors(path);
+        if (!OperatingSystem.IsWindows()) DirectoryIdentity.GuardAncestors(path);
         return path;
     }
 
@@ -96,7 +96,7 @@ public static partial class ProjectReader
                 foreach (var relative in new[] { ".modpack/project.psd1", "pack.toml" })
                 {
                     var path = Path.Combine(directory, relative);
-                    Transactions.WindowsProjectIdentity.GuardAncestors(path);
+                    Transactions.DirectoryIdentity.GuardAncestors(path);
                     if (!File.Exists(path)) continue;
                     var length = new FileInfo(path).Length;
                     if (length > limits.MaximumSourceBytes - sourceBytes) throw new DomainException("Project.CatalogLimit", "Project discovery exceeds its aggregate source byte quota", "use bounded project catalog quotas", "LimitsExceeded", "MaximumSourceBytes");

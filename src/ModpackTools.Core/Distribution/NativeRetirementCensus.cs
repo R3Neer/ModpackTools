@@ -91,9 +91,9 @@ internal static class NativeRetirementCensus
 
     internal static byte[] ReadOwned(string path, int maximum)
     {
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         using var input = TransactionFiles.OpenRead(path);
-        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, maximum, path, defaultStreamOnly: true);
+        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, maximum, path, defaultStreamOnly: true);
         if (input.Length > maximum) throw new IOException("Managed metadata exceeds its byte quota: " + path);
         var bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes); return bytes;
     }
@@ -115,7 +115,7 @@ internal static class NativeRetirementCensus
     internal static void WriteOwned(string path, byte[] bytes, byte[]? previous)
     {
         if (bytes.Length > 128 * 1024) throw new IOException("Managed metadata exceeds its readable quota: " + path);
-        using var parent = WindowsProjectIdentity.Open(Path.GetDirectoryName(path)!); parent.AssertDefaultStreamOnly();
+        using var parent = DirectoryIdentity.Open(Path.GetDirectoryName(path)!); parent.AssertDefaultStreamOnly();
         if (previous is not null && !ReadOwned(path, 128 * 1024).AsSpan().SequenceEqual(previous)) throw new IOException("Managed metadata changed: " + path);
         var temporary = Path.Combine(parent.Value.CanonicalRoot, ".census-" + Guid.NewGuid().ToString("N") + ".json");
         try

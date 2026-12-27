@@ -44,7 +44,7 @@ internal sealed class PackwizExportRules(string ignorePath, string? backup)
     // by the transaction, which may retain the entire workspace.
     internal void Restore()
     {
-        WindowsProjectIdentity.GuardAncestors(ignorePath);
+        DirectoryIdentity.GuardAncestors(ignorePath);
         if (backup is null) File.Delete(ignorePath);
         else File.Move(backup, ignorePath, overwrite: true);
     }

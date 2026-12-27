@@ -19,12 +19,12 @@ public static partial class Doctor
         var directory = Path.Combine(minecraft, "versions"); var count = 0; var entries = 0;
         try
         {
-            WindowsProjectIdentity.GuardAncestors(directory);
+            DirectoryIdentity.GuardAncestors(directory);
             if (Directory.Exists(directory))
                 foreach (var version in new DirectoryInfo(directory).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = false }))
                 {
                     cancellation.ThrowIfCancellationRequested(); if (++entries > 100000) throw new FormatException("Minecraft version discovery exceeds its directory quota.");
-                    var path = Path.Combine(version.FullName, version.Name + ".json"); WindowsProjectIdentity.GuardAncestors(path);
+                    var path = Path.Combine(version.FullName, version.Name + ".json"); DirectoryIdentity.GuardAncestors(path);
                     if (File.Exists(path)) count++;
                 }
             if (count != 0) return new("OPTIONAL", "pass", "Minecraft Java", count == 1 ? "1 installed version" : $"{count} installed versions", minecraft, []);

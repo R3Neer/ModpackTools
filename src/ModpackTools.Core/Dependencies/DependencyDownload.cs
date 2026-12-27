@@ -20,7 +20,7 @@ public static class DependencyDownload
         if (expectedSha256 is not { Length: 64 } || expectedSha256.Any(value => !Uri.IsHexDigit(value)))
             throw Error("InvalidManifest", "Trusted archive SHA-256 is invalid", uri.ToString());
         ValidateUri(uri);
-        string? path = null; var owned = false; WindowsProjectIdentity? parentIdentity = null;
+        string? path = null; var owned = false; DirectoryIdentity? parentIdentity = null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation); deadline.CancelAfter(limits.TimeoutMilliseconds);
         using var http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.None, MaxResponseHeadersLength = 64 })
         { Timeout = Timeout.InfiniteTimeSpan };
@@ -43,7 +43,7 @@ public static class DependencyDownload
                 if (response.Content.Headers.ContentLength is { } declared && (declared < 0 || declared > limits.MaximumBytes))
                     throw Error("DownloadLimit", "Dependency response exceeds its byte quota", current.ToString(), "LimitsExceeded");
                 stagingParent = FileTreeTransaction.CanonicalFutureDirectory(stagingParent); Directory.CreateDirectory(stagingParent);
-                parentIdentity = WindowsProjectIdentity.Open(stagingParent);
+                parentIdentity = DirectoryIdentity.Open(stagingParent);
                 path = System.IO.Path.Combine(parentIdentity.Value.CanonicalRoot, ".modpacktools-download-" + Guid.NewGuid().ToString("N") + ".zip");
                 string digest; long length = 0;
                 using (var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
@@ -77,7 +77,7 @@ public static class DependencyDownload
         catch (Exception error)
         {
             if (owned && path is not null)
-                try { parentIdentity?.AssertCurrent(); WindowsProjectIdentity.GuardAncestors(path); File.Delete(path); }
+                try { parentIdentity?.AssertCurrent(); DirectoryIdentity.GuardAncestors(path); File.Delete(path); }
                 catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException or DomainException)
                 {
                     var retained = new DomainException("Dependency.DownloadRetained", "Dependency download failed and its temporary file could not be removed", "inspect the retained download before retrying", "WriteError", path, details: error.Message + "; " + cleanup.Message);

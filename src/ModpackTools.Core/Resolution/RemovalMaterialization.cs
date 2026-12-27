@@ -75,7 +75,7 @@ internal static class RemovalMaterialization
         ResourceOrderEditor.Write(stage, ordered, active);
         foreach (var path in deletions)
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path); File.Delete(path);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(path); File.Delete(path);
         }
         if (editorial is not null)
         {
@@ -101,9 +101,9 @@ internal static class RemovalMaterialization
         if (algorithm.Name is null) return false;
         if (!hashes.TryGetValue(path, out var algorithms)) hashes.Add(path, algorithms = new(StringComparer.Ordinal));
         if (algorithms.TryGetValue(algorithm.Name, out var cached)) return StringComparer.OrdinalIgnoreCase.Equals(download.Hash, cached);
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, maximumBytes, path);
+        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, maximumBytes, path);
         using var hash = IncrementalHash.CreateHash(algorithm); var buffer = ArrayPool<byte>.Shared.Rent(65536); long total = 0;
         try
         {

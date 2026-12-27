@@ -20,7 +20,7 @@ public static class ConfigurationStore
     public static ConfigurationObservation Observe(string configurationDirectory)
     {
         var directory = ProjectTransaction.CanonicalFutureDirectory(configurationDirectory);
-        using var identity = WindowsProjectIdentity.Open(directory);
+        using var identity = DirectoryIdentity.Open(directory);
         var captured = Capture(Path.Combine(directory, "config.psd1"));
         identity.AssertCurrent();
         return new(identity.Value, captured.Hash);
@@ -94,11 +94,11 @@ public static class ConfigurationStore
         // does not change the mutex name between concurrent initial writers.
         var path = System.IO.Path.Combine(directory, "config.psd1");
         await using var lease = await Acquire(directory, path).ConfigureAwait(false);
-        WindowsProjectIdentity? identity = null; SafeFileHandle? parent = null;
+        DirectoryIdentity? identity = null; SafeFileHandle? parent = null;
         string? temporary = null; var owned = false; Exception? failure = null;
         try
         {
-            if (Directory.Exists(directory)) identity = WindowsProjectIdentity.Open(directory);
+            if (Directory.Exists(directory)) identity = DirectoryIdentity.Open(directory);
             var captured = Capture(path);
             var (entries, value) = edit(captured.Data.Entries);
             var text = PsdDataWriter.Write(new(entries), 4 * 1024 * 1024); var encoding = new UTF8Encoding(false, true);
@@ -106,8 +106,8 @@ public static class ConfigurationStore
             var bytes = encoding.GetBytes(text); var hash = Convert.ToHexString(SHA256.HashData(bytes));
             if (prepareOutput is not null) await prepareOutput(new(value, path, captured.Hash, hash), cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
-            TransactionFiles.EnsureDirectory(directory); identity ??= WindowsProjectIdentity.Open(directory); identity.AssertCurrent();
-            WindowsProjectIdentity.GuardAncestors(path);
+            TransactionFiles.EnsureDirectory(directory); identity ??= DirectoryIdentity.Open(directory); identity.AssertCurrent();
+            DirectoryIdentity.GuardAncestors(path);
             temporary = System.IO.Path.Combine(directory, ".config-" + Guid.NewGuid().ToString("N") + ".tmp");
             var leaf = Path.GetFileName(temporary);
             if (!OperatingSystem.IsWindows()) parent = PosixFileSystem.OpenOwnedParent(identity, path);
@@ -170,7 +170,7 @@ public static class ConfigurationStore
 
     private static (PsdTable Data, string? Hash) Capture(string path)
     {
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         if (!File.Exists(path)) return (new(ImmutableDictionary<string, PsdValue>.Empty.WithComparers(StringComparer.CurrentCultureIgnoreCase)), null);
         try
         {

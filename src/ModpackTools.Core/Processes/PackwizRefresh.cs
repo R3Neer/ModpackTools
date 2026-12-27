@@ -38,7 +38,7 @@ public static class PackwizRefresh
     {
         if (!tool.Available || tool.Path is null) throw new DomainException("Dependency.PackwizNotFound", "Required Packwiz executable is not available",
             "configure an existing native Packwiz executable", "ObjectNotFound", tool.Path);
-        WindowsProjectIdentity.GuardAncestors(stage.Root);
+        DirectoryIdentity.GuardAncestors(stage.Root);
         var output = await NativeTool.RunAsync(tool.Path, ["refresh"], Path.GetFullPath(stage.Root), nativeHost, limits, cancellation).ConfigureAwait(false);
         try
         {

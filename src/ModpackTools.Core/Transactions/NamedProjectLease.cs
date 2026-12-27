@@ -14,7 +14,7 @@ internal sealed class NamedProjectLease : IAsyncDisposable
 
     private NamedProjectLease(IDisposable? posixLease = null) => this.posixLease = posixLease;
 
-    public static Task<NamedProjectLease> AcquireAsync(string physicalIdentity, WindowsProjectIdentity? owner = null)
+    public static Task<NamedProjectLease> AcquireAsync(string physicalIdentity, DirectoryIdentity? owner = null)
     {
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
@@ -22,7 +22,7 @@ internal sealed class NamedProjectLease : IAsyncDisposable
             catch (DomainException error) { return Task.FromException<NamedProjectLease>(error); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                return Task.FromException<NamedProjectLease>(WindowsProjectIdentity.Error("LeaseFailed",
+                return Task.FromException<NamedProjectLease>(DirectoryIdentity.Error("LeaseFailed",
                     "Project ownership could not be acquired safely", details: error.Message));
             }
         }
@@ -42,14 +42,14 @@ internal sealed class NamedProjectLease : IAsyncDisposable
             {
                 try { acquired = mutex.WaitOne(0); }
                 catch (AbandonedMutexException) { acquired = true; WasAbandoned = true; }
-                if (!acquired) throw WindowsProjectIdentity.Error("Busy", "Another operation owns this project transaction");
+                if (!acquired) throw DirectoryIdentity.Error("Busy", "Another operation owns this project transaction");
                 granted.TrySetResult(this); release.Wait();
             }
             finally { if (acquired) mutex.ReleaseMutex(); }
         }
         catch (Exception error)
         {
-            granted.TrySetException(error is DomainException ? error : WindowsProjectIdentity.Error("LeaseFailed", "Project ownership could not be acquired safely", details: error.Message));
+            granted.TrySetException(error is DomainException ? error : DirectoryIdentity.Error("LeaseFailed", "Project ownership could not be acquired safely", details: error.Message));
         }
         finally { release.Dispose(); finished.TrySetResult(); }
     }

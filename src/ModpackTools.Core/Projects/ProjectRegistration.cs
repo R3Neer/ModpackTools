@@ -22,9 +22,9 @@ public static class ProjectRegistration
         var root = Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(catalogRoot));
         var path = System.IO.Path.GetFullPath(request.Path);
         if (!Directory.Exists(path)) throw Error("PathNotFound", $"Packwiz project directory '{path}' does not exist", "modpack project register <id> --path <existing-directory>", path, "ObjectNotFound");
-        using var catalog = WindowsProjectIdentity.Open(root);
-        using var physical = WindowsProjectIdentity.Open(path);
-        if (!string.Equals(Path.GetDirectoryName(physical.Value.CanonicalRoot), catalog.Value.CanonicalRoot, TransactionFiles.PathComparison))
+        using var catalog = DirectoryIdentity.Open(root);
+        using var physical = DirectoryIdentity.Open(path);
+        if (!string.Equals(Path.GetDirectoryName(physical.Value.CanonicalRoot), catalog.Value.CanonicalRoot, HostPlatform.PathComparison))
             throw Error("OutsideRoot", $"Packwiz project '{path}' is not a direct child of configured root '{root}'", "move the project directly below the configured root or configure its parent as the root", path);
         await using var lease = await NamedProjectLease.AcquireAsync("catalog-" + catalog.Value.FileIdentity, catalog).ConfigureAwait(false);
         AssertUnregistered(path, path);

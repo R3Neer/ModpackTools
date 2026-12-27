@@ -147,14 +147,14 @@ public static partial class Doctor
         var path = Path.Combine(directory, ".write-test-" + Guid.NewGuid().ToString("N")); var owned = false; var writable = false; string? cleanup = null;
         try
         {
-            WindowsProjectIdentity.GuardAncestors(path); Directory.CreateDirectory(directory); WindowsProjectIdentity.GuardAncestors(path);
+            DirectoryIdentity.GuardAncestors(path); Directory.CreateDirectory(directory); DirectoryIdentity.GuardAncestors(path);
             using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { owned = true; file.Write("test"u8); file.Flush(); } writable = true;
         }
         catch (Exception error) when (Recoverable(error)) { }
         finally
         {
             if (owned)
-                try { WindowsProjectIdentity.GuardAncestors(path); File.Delete(path); }
+                try { DirectoryIdentity.GuardAncestors(path); File.Delete(path); }
                 catch (Exception error) when (Recoverable(error)) { cleanup = "Could not remove own configuration probe '" + path + "': " + error.Message; writable = false; }
         }
         return (writable, cleanup);

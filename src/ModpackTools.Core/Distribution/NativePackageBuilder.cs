@@ -13,8 +13,8 @@ public static class NativePackageBuilder
         CancellationToken cancellation = default, Action<NativePackageProgress>? progress = null)
     {
         assets = Path.GetFullPath(assets); output = Path.GetFullPath(output);
-        WindowsProjectIdentity.GuardAncestors(output);
-        using var assetIdentity = WindowsProjectIdentity.Open(assets);
+        DirectoryIdentity.GuardAncestors(output);
+        using var assetIdentity = DirectoryIdentity.Open(assets);
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in NativePackageManifest.PayloadPaths)
             sources[name] = Path.GetFullPath(name switch
@@ -29,9 +29,9 @@ public static class NativePackageBuilder
         var files = ImmutableArray.CreateBuilder<NativePackageFile>(); long total = 0;
         foreach (var name in NativePackageManifest.PayloadPaths)
         {
-            cancellation.ThrowIfCancellationRequested(); var path = sources[name]; WindowsProjectIdentity.GuardAncestors(path);
+            cancellation.ThrowIfCancellationRequested(); var path = sources[name]; DirectoryIdentity.GuardAncestors(path);
             using var input = TransactionFiles.OpenRead(path);
-            WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 128L * 1024 * 1024, path, defaultStreamOnly: true);
+            DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, 128L * 1024 * 1024, path, defaultStreamOnly: true);
             var maximum = NativePackageManifest.IsExecutable(name) ? 128L * 1024 * 1024
                 : name.EndsWith(".nu", StringComparison.Ordinal) ? 2L * 1024 * 1024 : name.EndsWith(".json", StringComparison.Ordinal) ? 8L * 1024 * 1024 : 1024 * 1024;
             if (input.Length <= 0 || input.Length > maximum || input.Length > 512L * 1024 * 1024 - total)
@@ -45,7 +45,7 @@ public static class NativePackageBuilder
         try
         {
             var parent = Path.GetDirectoryName(output)!;
-            using var parentIdentity = WindowsProjectIdentity.Open(parent);
+            using var parentIdentity = DirectoryIdentity.Open(parent);
             var candidate = Path.Combine(parent, ".modpacktools-build-" + Guid.NewGuid().ToString("N") + ".zip");
             using (var destination = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -55,9 +55,9 @@ public static class NativePackageBuilder
                     long completed = 0; var count = 0;
                     foreach (var file in manifest.Files)
                     {
-                        cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(sources[file.Path]);
+                        cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(sources[file.Path]);
                         using var input = TransactionFiles.OpenRead(sources[file.Path]);
-                        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);
+                        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);
                         var entry = archive.CreateEntry(file.Path, CompressionLevel.Optimal); entry.LastWriteTime = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
                         if (!OperatingSystem.IsWindows() && NativePackageManifest.IsExecutable(file.Path))
                             entry.ExternalAttributes = NativeExecutableImage.ZipExecutableAttributes;
@@ -85,10 +85,10 @@ public static class NativePackageBuilder
                 // removed after a target collision, otherwise preserve evidence.
                 try
                 {
-                    WindowsProjectIdentity.GuardAncestors(stage);
+                    DirectoryIdentity.GuardAncestors(stage);
                     using (var input = TransactionFiles.OpenRead(stage))
                     {
-                        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 256L * 1024 * 1024, stage, defaultStreamOnly: true);
+                        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, 256L * 1024 * 1024, stage, defaultStreamOnly: true);
                         if (expectedHash is null || NativePackageArchive.Copy(input, Stream.Null, input.Length, CancellationToken.None) != expectedHash)
                             throw new IOException("The package build stage has no complete verified cleanup identity");
                     }

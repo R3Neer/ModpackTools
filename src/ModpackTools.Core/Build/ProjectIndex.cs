@@ -33,7 +33,7 @@ public static class ProjectIndex
         var digests = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(project.Root);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(project.Root);
             var manifest = Document(TransactionFiles.Within(project.Root, "pack.toml"));
             if (manifest.Value.Get("index") is not TomlFields packIndex) throw new FormatException("pack.toml has no index table.");
             var relative = Text(packIndex.Get("file")); if (relative.Length == 0) relative = "index.toml";
@@ -90,7 +90,7 @@ public static class ProjectIndex
         (TomlFields Value, byte[] Bytes) Document(string path)
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-            WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumDocumentBytes, path);
+            DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumDocumentBytes, path);
             using var copy = new MemoryStream(); var buffer = new byte[8192]; int count;
             while ((count = file.Read(buffer)) != 0)
             {
@@ -104,9 +104,9 @@ public static class ProjectIndex
         {
             if (!digests.TryGetValue(path, out var values)) digests.Add(path, values = new(StringComparer.Ordinal));
             if (values.TryGetValue(name.Name!, out var prior)) return prior;
-            WindowsProjectIdentity.GuardAncestors(path);
+            DirectoryIdentity.GuardAncestors(path);
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-            WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumHashedBytes - bytes, path);
+            DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumHashedBytes - bytes, path);
             using var hash = IncrementalHash.CreateHash(name); var buffer = ArrayPool<byte>.Shared.Rent(65536);
             using var sha256 = name == HashAlgorithmName.SHA256 ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             try
@@ -128,13 +128,13 @@ public static class ProjectIndex
             }
             while (pending.TryPop(out var directory))
             {
-                cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(directory);
+                cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(directory);
                 foreach (var path in Directory.EnumerateFileSystemEntries(directory, "*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
                 {
                     cancellation.ThrowIfCancellationRequested();
                     if (++entries > limits.MaximumEntries) throw Limit("MaximumEntries");
                     if (path.Length > limits.MaximumPathCharacters - paths) throw Limit("MaximumPathCharacters"); paths += path.Length;
-                    WindowsProjectIdentity.GuardAncestors(path); var attributes = File.GetAttributes(path);
+                    DirectoryIdentity.GuardAncestors(path); var attributes = File.GetAttributes(path);
                     if ((attributes & FileAttributes.Directory) != 0) AddDirectory(path);
                     else if (path.EndsWith(".pw.toml", StringComparison.OrdinalIgnoreCase)) yield return path;
                 }

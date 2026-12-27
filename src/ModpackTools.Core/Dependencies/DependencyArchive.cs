@@ -13,7 +13,7 @@ public static class DependencyArchive
         DependencyArchiveLimits? limits = null, CancellationToken cancellation = default)
     {
         archivePath = Path.GetFullPath(archivePath);
-        WindowsProjectIdentity.GuardAncestors(archivePath);
+        DirectoryIdentity.GuardAncestors(archivePath);
         limits ??= new();
         using var input = TransactionFiles.OpenSeekableRead(archivePath, limits.MaximumArchiveBytes);
         return Prepare(input, archivePath, stagingParent, package, limits, cancellation);
@@ -67,11 +67,11 @@ public static class DependencyArchive
             if (executable is null || license is null || license.Length == 0)
                 throw Error("ArchiveIncomplete", "Verified Packwiz archive does not contain the expected executable and license", archivePath);
             if (license.Length > limits.MaximumLicenseBytes) throw Error("ArchiveLimit", "Dependency license exceeds its byte quota", package.License);
-            WindowsProjectIdentity.GuardAncestors(stagingParent); System.IO.Directory.CreateDirectory(stagingParent);
-            using var parentIdentity = WindowsProjectIdentity.Open(stagingParent);
+            DirectoryIdentity.GuardAncestors(stagingParent); System.IO.Directory.CreateDirectory(stagingParent);
+            using var parentIdentity = DirectoryIdentity.Open(stagingParent);
             stage = Path.Combine(stagingParent, ".modpacktools-package-" + Guid.NewGuid().ToString("N"));
-            if (!WindowsDirectoryReservation.TryCreate(stage)) throw Error("StageCreateFailed", "Dependency staging directory could not be reserved", stage);
-            stageOwned = true; WindowsProjectIdentity.GuardAncestors(stage);
+            if (!DirectoryReservation.TryCreate(stage)) throw Error("StageCreateFailed", "Dependency staging directory could not be reserved", stage);
+            stageOwned = true; DirectoryIdentity.GuardAncestors(stage);
             var files = ImmutableArray.CreateBuilder<PreparedDependencyFile>();
             foreach (var entry in new[] { executable, license })
             {
@@ -94,13 +94,13 @@ public static class DependencyArchive
             {
                 try
                 {
-                    WindowsProjectIdentity.GuardAncestors(stage);
+                    DirectoryIdentity.GuardAncestors(stage);
                     var entries = System.IO.Directory.EnumerateFileSystemEntries(stage).Take(3).ToArray();
                     if (entries.Any(path => !owned.ContainsKey(path))) throw new IOException("Dependency stage contains an unexpected file; retained: " + stage);
                     foreach (var pair in owned)
                         if (File.Exists(pair.Key) && (pair.Value is null || !StringComparer.Ordinal.Equals(pair.Value, TransactionFiles.Hash(pair.Key, limits.MaximumExpandedBytes))))
                             throw new IOException("Dependency stage file could not be verified for cleanup: " + pair.Key);
-                    foreach (var path in owned.Keys) { WindowsProjectIdentity.GuardAncestors(path); File.Delete(path); }
+                    foreach (var path in owned.Keys) { DirectoryIdentity.GuardAncestors(path); File.Delete(path); }
                     System.IO.Directory.Delete(stage, recursive: false);
                 }
                 catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException or DomainException)

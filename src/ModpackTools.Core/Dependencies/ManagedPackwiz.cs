@@ -39,13 +39,13 @@ public static class DependencyBootstrap
         stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
         temporaryParent = FileTreeTransaction.CanonicalFutureDirectory(temporaryParent);
         var target = FileTreeTransaction.CanonicalFutureDirectory(TransactionFiles.Within(configurationDirectory, "tools/packwiz/" + source.Package.Version));
-        WindowsProjectIdentity.GuardAncestors(temporaryParent); Directory.CreateDirectory(temporaryParent);
-        using var parentIdentity = WindowsProjectIdentity.Open(temporaryParent);
+        DirectoryIdentity.GuardAncestors(temporaryParent); Directory.CreateDirectory(temporaryParent);
+        using var parentIdentity = DirectoryIdentity.Open(temporaryParent);
         var workspace = Path.Combine(parentIdentity.Value.CanonicalRoot, ".modpacktools-bootstrap-" + Guid.NewGuid().ToString("N"));
         foreach (var path in new[] { stateDirectory, target })
             if (StringComparer.OrdinalIgnoreCase.Equals(path, workspace) || TransactionFiles.IsBelow(path, workspace) || TransactionFiles.IsBelow(workspace, path))
                 throw new DomainException("Dependency.UnsafeDestination", "Dependency preparation and permanent/recovery paths must be separate", "choose separate temporary, installation and recovery locations", target: path);
-        if (!WindowsDirectoryReservation.TryCreate(workspace))
+        if (!DirectoryReservation.TryCreate(workspace))
             throw new DomainException("Dependency.StageCreateFailed", "Dependency preparation directory could not be reserved", "choose a writable temporary directory", target: workspace);
         DownloadedDependency? download = null; PreparedDependency? prepared = null;
         DependencyInstallation installation;
@@ -82,7 +82,7 @@ public static class DependencyBootstrap
 
         void Cleanup()
         {
-            parentIdentity.AssertCurrent(); WindowsProjectIdentity.GuardAncestors(workspace);
+            parentIdentity.AssertCurrent(); DirectoryIdentity.GuardAncestors(workspace);
             var expectedRoot = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (download is not null) expectedRoot.Add(download.Path);
             if (prepared is not null) expectedRoot.Add(prepared.Directory);
@@ -91,7 +91,7 @@ public static class DependencyBootstrap
             if (download is not null) VerifyFile(download.Path, download.Sha256, download.Length);
             if (prepared is not null)
             {
-                WindowsProjectIdentity.GuardAncestors(prepared.Directory);
+                DirectoryIdentity.GuardAncestors(prepared.Directory);
                 var expectedFiles = prepared.Files.Select(file => TransactionFiles.Within(prepared.Directory, file.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 if (Directory.EnumerateFileSystemEntries(prepared.Directory).Take(4).Any(path => !expectedFiles.Contains(path)))
                     throw new IOException("Prepared dependency contains unexpected data; retained: " + prepared.Directory);
@@ -105,7 +105,7 @@ public static class DependencyBootstrap
         }
         static void VerifyFile(string path, string hash, long length)
         {
-            WindowsProjectIdentity.GuardAncestors(path);
+            DirectoryIdentity.GuardAncestors(path);
             if (!File.Exists(path) || new FileInfo(path).Length != length || !StringComparer.OrdinalIgnoreCase.Equals(TransactionFiles.Hash(path, length), hash))
                 throw new IOException("Owned preparation file changed; retained: " + path);
         }

@@ -15,9 +15,9 @@ public static class NativeVersionPublication
     {
         ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(versionStore);
         limits ??= new(); NativePackageArchive.Verify(prepared, limits, cancellation);
-        using var source = WindowsProjectIdentity.Open(prepared.Directory);
+        using var source = DirectoryIdentity.Open(prepared.Directory);
         if (source.Value != prepared.Identity) throw Error("PreparedChanged", "Prepared package directory identity changed", prepared.Directory);
-        using var parent = WindowsProjectIdentity.Open(versionStore.CanonicalRoot);
+        using var parent = DirectoryIdentity.Open(versionStore.CanonicalRoot);
         if (parent.Value != versionStore) throw Error("StoreChanged", "Version-store directory identity changed", versionStore.CanonicalRoot);
         var root = parent.Value.CanonicalRoot;
         if (string.Equals(source.Value.CanonicalRoot, root, HostPlatform.PathComparison)
@@ -27,21 +27,21 @@ public static class NativeVersionPublication
         var target = TransactionFiles.Within(root, prepared.Manifest.BuildId);
         if (Directory.Exists(target))
         {
-            var existing = prepared with { Directory = target, Identity = WindowsProjectIdentity.Inspect(target) };
+            var existing = prepared with { Directory = target, Identity = DirectoryIdentity.Inspect(target) };
             NativePackageArchive.Verify(existing, limits, cancellation); parent.AssertCurrent();
             return new(existing, false);
         }
         if (File.Exists(target)) throw Error("VersionConflict", "Version destination is occupied by a file", target);
         cancellation.ThrowIfCancellationRequested();
         var candidate = Path.Combine(root, ".modpacktools-publish-" + Guid.NewGuid().ToString("N"));
-        if (!WindowsDirectoryReservation.TryCreate(candidate)) throw Error("StageCreateFailed", "Version publication stage could not be reserved", candidate);
+        if (!DirectoryReservation.TryCreate(candidate)) throw Error("StageCreateFailed", "Version publication stage could not be reserved", candidate);
         string? stage = candidate; ProjectPhysicalIdentity? stageIdentity = null;
         var owned = new Dictionary<string, NativePackageFile?>(StringComparer.Ordinal);
         var directories = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             NativePublishedVersion result;
-            using (var identity = WindowsProjectIdentity.Open(stage))
+            using (var identity = DirectoryIdentity.Open(stage))
             {
                 stageIdentity = identity.Value; long completed = 0; var count = 0;
                 var total = prepared.Files.Sum(file => file.Length);
@@ -54,7 +54,7 @@ public static class NativeVersionPublication
                     using (var input = TransactionFiles.OpenRead(TransactionFiles.Within(prepared.Directory, file.Path)))
                     using (var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
-                        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);
+                        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);
                         digest = NativePackageArchive.Copy(input, output, file.Length, cancellation,
                             bytes => progress?.Invoke(new("publish-copy", destinationPath, completed + bytes, total, count, prepared.Files.Length)));
                         owned[file.Path] = file with { Sha256 = digest };

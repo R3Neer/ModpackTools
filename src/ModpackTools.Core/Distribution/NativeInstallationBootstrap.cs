@@ -11,11 +11,11 @@ internal static class NativeInstallationBootstrap
     public static void Ensure(string applicationRoot, NativePreparedPackage version, bool active, CancellationToken cancellation)
     {
         var bin = Path.Combine(applicationRoot, "bin"); var metadata = Path.Combine(bin, "bootstrap.json");
-        using var identity = WindowsProjectIdentity.Open(bin); identity.AssertDefaultStreamOnly();
+        using var identity = DirectoryIdentity.Open(bin); identity.AssertDefaultStreamOnly();
         var allowed = Names.Append("bootstrap.json").ToHashSet(StringComparer.Ordinal);
         foreach (var path in Directory.EnumerateFileSystemEntries(bin))
         {
-            WindowsProjectIdentity.GuardAncestors(path);
+            DirectoryIdentity.GuardAncestors(path);
             if (!File.Exists(path) || !allowed.Contains(Path.GetFileName(path))) throw Error("BootstrapChanged", "Stable bootstrap contains unknown contents", path);
         }
         ImmutableArray<NativePackageFile> files;
@@ -38,7 +38,7 @@ internal static class NativeInstallationBootstrap
                 target.Flush(flushToDisk: true);
             }
             using var input = TransactionFiles.OpenRead(path);
-            WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, path, defaultStreamOnly: true);
+            DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, path, defaultStreamOnly: true);
             if (input.Length != file.Length || NativePackageArchive.Copy(input, Stream.Null, file.Length, cancellation) != file.Sha256)
                 throw Error("BootstrapChanged", "Stable bootstrap bytes changed; retain them for inspection", path);
             NativeExecutableImage.Verify(path, requireExecutableMode: true);
@@ -68,7 +68,7 @@ internal static class NativeInstallationBootstrap
     private static ImmutableArray<NativePackageFile> ReadCore(string path)
     {
         using var input = TransactionFiles.OpenRead(path);
-        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 32768, path, defaultStreamOnly: true);
+        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, 32768, path, defaultStreamOnly: true);
         if (input.Length > 32768) throw Error("BootstrapChanged", "Stable bootstrap manifest exceeds its quota", path);
         using var document = JsonDocument.Parse(input, new() { MaxDepth = 8 }); var root = document.RootElement;
         Fields(root, "schema_version", "files");

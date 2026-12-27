@@ -2,13 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace ModpackTools.Core.Transactions;
 
-internal static partial class WindowsDirectoryReservation
+internal static partial class DirectoryReservation
 {
     public static bool TryCreate(string path)
     {
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             return PosixFileSystem.TryCreateDirectory(path);
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         return CreateDirectory(WindowsNativePath.From(path), 0) != 0;
     }
 

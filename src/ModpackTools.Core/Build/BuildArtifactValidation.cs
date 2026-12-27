@@ -81,9 +81,9 @@ internal static class BuildArtifactValidation
     private static DomainException Mismatch(string detail) => new("Build.ArtifactMismatch", "The generated artifact does not match the prepared project", "inspect the Packwiz export and retry", "InvalidResult", details: detail);
     private static (string Sha1, string Sha512, string Declared, long Size) Hash(string path, string algorithm, long maximum, CancellationToken cancellation)
     {
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-        WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, maximum, path);
+        DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, maximum, path);
         using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1); using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         using var declared = IncrementalHash.CreateHash(algorithm switch { "md5" => HashAlgorithmName.MD5, "sha256" => HashAlgorithmName.SHA256, _ => throw Mismatch("Unsupported reference hash algorithm") });
         var buffer = ArrayPool<byte>.Shared.Rent(65536); long size = 0;

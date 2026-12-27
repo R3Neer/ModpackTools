@@ -17,10 +17,10 @@ public static class PresentationDependency
         var path = Path.Combine(applicationDirectory, "presentation", "r3cli", "manifest.json");
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(path);
             if (!File.Exists(path)) return new("SYSTEM", "fail", "R3CLI", "Unavailable", "Native presentation manifest is missing: " + path, []);
             using var file = TransactionFiles.OpenRead(path);
-            WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, 256 * 1024, path);
+            DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, 256 * 1024, path);
             if (file.Length > 256 * 1024) throw new FormatException("Presentation manifest exceeds its byte quota.");
             using var document = JsonDocument.Parse(file, new() { MaxDepth = 16 }); var manifest = document.RootElement;
             if (manifest.GetProperty("schema_version").GetInt32() != 1 || manifest.GetProperty("revision").GetString() != Revision) throw new FormatException("Presentation revision is not supported.");

@@ -5,7 +5,7 @@ namespace ModpackTools.Core.Transactions;
 
 public static partial class FileTreeTransaction
 {
-    public static ProjectPhysicalIdentity InspectIdentity(string root) => WindowsProjectIdentity.Inspect(root);
+    public static ProjectPhysicalIdentity InspectIdentity(string root) => DirectoryIdentity.Inspect(root);
 
     // stateDirectory is a stable recovery namespace, not a per-invocation cache
     // option. Changing it requires migrating pending journals first. Global ownership
@@ -20,16 +20,16 @@ public static partial class FileTreeTransaction
         ArgumentException.ThrowIfNullOrWhiteSpace(originalRoot); ArgumentNullException.ThrowIfNull(prepareStage);
         limits ??= new(); ValidatePolicy(limits);
         if (expected is not null && (expected.Project is null || expected.Changes.IsDefault || expected.Changes.Length > limits.MaximumChanges || string.IsNullOrEmpty(expected.BeforeFingerprint)))
-            throw WindowsProjectIdentity.Error("InvalidExpectation", "Reviewed transaction expectation is incomplete");
+            throw DirectoryIdentity.Error("InvalidExpectation", "Reviewed transaction expectation is incomplete");
         var diagnostics = ImmutableArray.CreateBuilder<TransactionDiagnostic>();
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            using var identity = WindowsProjectIdentity.Open(originalRoot);
+            using var identity = DirectoryIdentity.Open(originalRoot);
             var root = identity.Value.CanonicalRoot;
             var state = CanonicalFutureDirectory(stateDirectory);
             if (identity.ContainsDirectory(state))
-                throw WindowsProjectIdentity.Error("UnsafeStateDirectory", "Transaction state must be outside the protected project", state);
+                throw DirectoryIdentity.Error("UnsafeStateDirectory", "Transaction state must be outside the protected project", state);
             await using var lease = await NamedProjectLease.AcquireAsync(identity.Value.FileIdentity, identity).ConfigureAwait(false);
             var home = Path.Combine(state, "native-transactions", "v1", identity.Value.FileIdentity);
             TransactionFiles.EnsureDirectory(home);
@@ -45,10 +45,10 @@ public static partial class FileTreeTransaction
             var treeLimits = limits.Tree ?? new(); var before = SourceTree.Read(root, treeLimits, cancellation);
             var fingerprint = SourceFingerprint.All(before);
             if (expected is not null && (expected.Project != identity.Value || !StringComparer.Ordinal.Equals(expected.BeforeFingerprint, fingerprint)))
-                throw WindowsProjectIdentity.Error("PlanChanged", "The protected source differs from the reviewed transaction", root);
+                throw DirectoryIdentity.Error("PlanChanged", "The protected source differs from the reviewed transaction", root);
             var workspace = Path.Combine(home, Guid.NewGuid().ToString("N"));
-            if (!WindowsDirectoryReservation.TryCreate(workspace))
-                throw WindowsProjectIdentity.Error("WorkspaceCollision", "Transaction workspace could not be exclusively reserved", workspace);
+            if (!DirectoryReservation.TryCreate(workspace))
+                throw DirectoryIdentity.Error("WorkspaceCollision", "Transaction workspace could not be exclusively reserved", workspace);
             var owner = new TransactionOwner(Path.GetFileName(workspace), identity.Value, "preparing");
             TransactionJournalStore.WriteOwner(workspace, owner, limits);
             var retainStage = false;
@@ -70,14 +70,14 @@ public static partial class FileTreeTransaction
                 var exactBeforeNames = before.Files.Keys.ToHashSet(StringComparer.Ordinal);
                 foreach (var path in after.Files.Keys)
                     if (before.Files.ContainsKey(path) && !exactBeforeNames.Contains(path))
-                        throw WindowsProjectIdentity.Error("UnsupportedTopology", "Case-only path renames are not supported by this transaction", path);
+                        throw DirectoryIdentity.Error("UnsupportedTopology", "Case-only path renames are not supported by this transaction", path);
                 if (changes.Length > limits.MaximumChanges) throw Resource(nameof(limits.MaximumChanges));
                 identity.AssertCurrent(); AssertEqual(before, SourceTree.Read(root, treeLimits, cancellation), "The project changed during preparation; nothing was applied");
                 if (expected is not null && !expected.Changes.SequenceEqual(changes))
-                    throw WindowsProjectIdentity.Error("PlanChanged", "The transaction write set differs from the reviewed plan", root);
+                    throw DirectoryIdentity.Error("PlanChanged", "The transaction write set differs from the reviewed plan", root);
                 var expectation = new TransactionExpectation(identity.Value, fingerprint, changes);
                 foreach (var path in before.Files.Keys)
-                    if (Directory.Exists(TransactionFiles.Within(stage, path))) throw WindowsProjectIdentity.Error("UnsupportedTopology", "A protected file became a staged directory", path);
+                    if (Directory.Exists(TransactionFiles.Within(stage, path))) throw DirectoryIdentity.Error("UnsupportedTopology", "A protected file became a staged directory", path);
                 var directories = CreatedDirectories(root, changes, treeLimits);
                 // Materialize the owned public result before publishing pending;
                 // output quotas/serialization must not fail after applying a plan.
@@ -109,7 +109,7 @@ public static partial class FileTreeTransaction
                 }
                 foreach (var temporary in temporaries)
                     if (File.Exists(TransactionFiles.Within(root, temporary)) || Directory.Exists(TransactionFiles.Within(root, temporary)))
-                        throw WindowsProjectIdentity.Error("TemporaryCollision", "Reserved publication temporary already exists", temporary);
+                        throw DirectoryIdentity.Error("TemporaryCollision", "Reserved publication temporary already exists", temporary);
                 var journal = new TransactionJournal(owner, fingerprint, changes, directories, temporaries.ToImmutable(), "pending");
                 TransactionJournalStore.WriteJournal(workspace, journal, limits);
                 // Both records are durable before ANY protected publication. A missing
@@ -123,7 +123,7 @@ public static partial class FileTreeTransaction
                         cancellation.ThrowIfCancellationRequested(); identity.AssertCurrent();
                         var destination = TransactionFiles.Within(root, change.Path);
                         if (TransactionFiles.Hash(destination, treeLimits.MaximumBytes, cancellation) != change.Before)
-                            throw WindowsProjectIdentity.Error("ConcurrentChange", "A destination changed during commit", change.Path);
+                            throw DirectoryIdentity.Error("ConcurrentChange", "A destination changed during commit", change.Path);
                         if (change.After is not null) TransactionFiles.CopyVerified(TransactionFiles.Within(stage, change.Path), destination, change.After, treeLimits.MaximumBytes, cancellation,
                             TransactionFiles.Within(root, TransactionFiles.PublicationRelative(change.Path, owner.TransactionId, completed, false)),
                             identity, destinationHash: change.Before);
@@ -144,7 +144,7 @@ public static partial class FileTreeTransaction
                     catch (Exception recovery)
                     {
                         var path = Path.Combine(workspace, "journal.json");
-                        throw WindowsProjectIdentity.Error("RecoveryFailed", "Transaction failed and recovery could not complete; evidence was preserved", path,
+                        throw DirectoryIdentity.Error("RecoveryFailed", "Transaction failed and recovery could not complete; evidence was preserved", path,
                             "Primary: " + FailureSummary(primary) + Environment.NewLine + "Recovery: " + FailureSummary(recovery));
                     }
                     throw;
@@ -171,7 +171,7 @@ public static partial class FileTreeTransaction
                 try { TransactionJournalStore.WriteOwner(workspace, owner with { Status = "retained" }, limits); }
                 catch (Exception marker) when (marker is IOException or UnauthorizedAccessException or DomainException)
                 {
-                    var failure = WindowsProjectIdentity.Error("StageRetentionMarkerFailed", "Stage was preserved but its retention marker could not be saved", workspace,
+                    var failure = DirectoryIdentity.Error("StageRetentionMarkerFailed", "Stage was preserved but its retention marker could not be saved", workspace,
                         "Primary: " + FailureSummary(error) + Environment.NewLine + "Retention marker: " + FailureSummary(marker));
                     failure.Data["ModpackTools.RetainStage"] = true; throw failure;
                 }
@@ -184,7 +184,7 @@ public static partial class FileTreeTransaction
         }
         catch (OperationCanceledException) { throw new DomainException("Core.OperationCancelled", "Project transaction was cancelled", "inspect any retained recovery state before retrying", "OperationStopped"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { throw WindowsProjectIdentity.Error("IoFailed", "Project transaction IO failed", originalRoot, error.Message); }
+        { throw DirectoryIdentity.Error("IoFailed", "Project transaction IO failed", originalRoot, error.Message); }
 
         ValueTask Notify(TransactionPhase phase, string workspace, string? relative = null, int completed = 0) =>
             observer is null ? ValueTask.CompletedTask : observer(new(phase, workspace, relative, completed));
@@ -203,26 +203,26 @@ public static partial class FileTreeTransaction
     internal static string CanonicalFutureDirectory(string path)
     {
         var absolute = OperatingSystem.IsMacOS() ? PosixFileSystem.NormalizeSystemPath(path) : Path.GetFullPath(path);
-        WindowsProjectIdentity.GuardAncestors(absolute); var suffix = new Stack<string>();
+        DirectoryIdentity.GuardAncestors(absolute); var suffix = new Stack<string>();
         var current = absolute;
         while (!Directory.Exists(current))
         {
-            if (File.Exists(current)) throw WindowsProjectIdentity.Error("UnsafeStateDirectory", "Transaction state path is occupied by a file", current);
-            suffix.Push(Path.GetFileName(current)); current = Path.GetDirectoryName(current) ?? throw WindowsProjectIdentity.Error("UnsafeStateDirectory", "State directory has no existing ancestor", absolute);
+            if (File.Exists(current)) throw DirectoryIdentity.Error("UnsafeStateDirectory", "Transaction state path is occupied by a file", current);
+            suffix.Push(Path.GetFileName(current)); current = Path.GetDirectoryName(current) ?? throw DirectoryIdentity.Error("UnsafeStateDirectory", "State directory has no existing ancestor", absolute);
         }
-        using var ancestor = WindowsProjectIdentity.Open(current); var result = ancestor.Value.CanonicalRoot;
+        using var ancestor = DirectoryIdentity.Open(current); var result = ancestor.Value.CanonicalRoot;
         foreach (var part in suffix) result = Path.Combine(result, part); return result;
     }
 
     private static FileStream OpenLegacyLock(string path)
     {
         TransactionFiles.EnsureDirectory(Path.GetDirectoryName(path)!);
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         try { return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException error) { throw WindowsProjectIdentity.Error("Busy", "Another operation owns this project transaction", path, error.Message); }
+        catch (IOException error) { throw DirectoryIdentity.Error("Busy", "Another operation owns this project transaction", path, error.Message); }
     }
     private static void AssertEqual(SourceTreeSnapshot expected, SourceTreeSnapshot actual, string message, string id = "ConcurrentChange")
-    { if (!StringComparer.Ordinal.Equals(SourceFingerprint.All(expected), SourceFingerprint.All(actual))) throw WindowsProjectIdentity.Error(id, message, actual.Root); }
+    { if (!StringComparer.Ordinal.Equals(SourceFingerprint.All(expected), SourceFingerprint.All(actual))) throw DirectoryIdentity.Error(id, message, actual.Root); }
     private static DomainException Resource(string name) => new("Transaction.ResourceLimit", "Project transaction exceeds its resource limit", "use explicit bounded quotas", "LimitsExceeded", name);
     private static string FailureSummary(Exception error)
     {

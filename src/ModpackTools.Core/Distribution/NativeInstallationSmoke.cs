@@ -55,7 +55,7 @@ internal static class NativeInstallationSmoke
 
             if (verifyNu)
             {
-                WindowsProjectIdentity.GuardAncestors(nu);
+                DirectoryIdentity.GuardAncestors(nu);
                 var nuVersion = await NativeTool.RunAsync(nu, ["--version"], package.Directory, host,
                     new(10000, 65536), token, environment).ConfigureAwait(false);
                 if (!Version.TryParse(nuVersion.Stdout.Trim(), out var parsed) || parsed < new Version(0, 116, 1))
@@ -112,9 +112,9 @@ internal static class NativeInstallationSmoke
         Func<IReadOnlyDictionary<string, string?>, string, CancellationToken, Task> action, CancellationToken cancellation)
     {
         var root = Path.Combine(Path.GetTempPath(), ".modpacktools-smoke-" + Guid.NewGuid().ToString("N"));
-        WindowsProjectIdentity.GuardAncestors(root);
-        if (!WindowsDirectoryReservation.TryCreate(root)) throw Error("SmokeStageCreateFailed", "Private smoke configuration could not be reserved", root);
-        using var owner = WindowsProjectIdentity.Open(root);
+        DirectoryIdentity.GuardAncestors(root);
+        if (!DirectoryReservation.TryCreate(root)) throw Error("SmokeStageCreateFailed", "Private smoke configuration could not be reserved", root);
+        using var owner = DirectoryIdentity.Open(root);
         var children = new Dictionary<string, ProjectPhysicalIdentity>(StringComparer.Ordinal);
         var names = new[] { "configuration", "state", "Roaming", "Local", "nu-config" };
         var environment = new Dictionary<string, string?>
@@ -132,8 +132,8 @@ internal static class NativeInstallationSmoke
             foreach (var name in names)
             {
                 var path = Path.Combine(root, name);
-                if (!WindowsDirectoryReservation.TryCreate(path)) throw new IOException("Private smoke directory could not be exclusively reserved: " + path);
-                children.Add(name, WindowsProjectIdentity.Inspect(path));
+                if (!DirectoryReservation.TryCreate(path)) throw new IOException("Private smoke directory could not be exclusively reserved: " + path);
+                children.Add(name, DirectoryIdentity.Inspect(path));
             }
             await action(environment, Path.Combine(root, "nu-config"), cancellation).ConfigureAwait(false);
         }
@@ -146,17 +146,17 @@ internal static class NativeInstallationSmoke
         try
         {
             owner.AssertCurrent();
-            using (var identity = WindowsProjectIdentity.Open(root))
+            using (var identity = DirectoryIdentity.Open(root))
             {
                 if (identity.Value != owner.Value) throw new IOException("Private smoke directory identity changed");
                 identity.AssertDefaultStreamOnly();
                 var expected = names.ToHashSet(StringComparer.Ordinal);
                 foreach (var path in Directory.EnumerateFileSystemEntries(root))
                 {
-                    WindowsProjectIdentity.GuardAncestors(path);
+                    DirectoryIdentity.GuardAncestors(path);
                     if (!Directory.Exists(path) || !expected.Remove(Path.GetFileName(path)) || Directory.EnumerateFileSystemEntries(path).Any())
                         throw new IOException("Private smoke configuration contains unexpected outputs");
-                    using var child = WindowsProjectIdentity.Open(path); child.AssertDefaultStreamOnly();
+                    using var child = DirectoryIdentity.Open(path); child.AssertDefaultStreamOnly();
                     if (!children.TryGetValue(Path.GetFileName(path), out var expectedChild) || child.Value != expectedChild)
                         throw new IOException("Private smoke child directory identity changed: " + path);
                 }

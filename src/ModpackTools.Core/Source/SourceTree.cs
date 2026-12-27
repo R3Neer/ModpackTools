@@ -72,7 +72,7 @@ public static class SourceTree
                     CheckLink(entry);
                     var relative = Path.GetRelativePath(absolute, entry.FullName);
                     if (!OperatingSystem.IsWindows() && relative.Contains('\\'))
-                        throw WindowsProjectIdentity.Error("UnsafePath", "A source path contains a literal backslash", relative);
+                        throw DirectoryIdentity.Error("UnsafePath", "A source path contains a literal backslash", relative);
                     relative = relative.Replace('\\', '/');
                     if (entry is DirectoryInfo child)
                     {

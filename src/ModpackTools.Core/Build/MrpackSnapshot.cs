@@ -45,7 +45,7 @@ public static class MrpackSnapshot
         var manifestFiles = ImmutableArray.CreateBuilder<MrpackManifestFile>(); var archiveFiles = ImmutableArray.CreateBuilder<MrpackArchiveFile>();
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(path);
             using var file = ArchiveInput.Open(path);
             _ = ArchivePreflight.Validate(file, archiveLimits);
             using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);

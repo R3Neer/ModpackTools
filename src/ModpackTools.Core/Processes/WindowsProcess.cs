@@ -7,6 +7,7 @@ using ModpackTools.Core.Transactions;
 
 namespace ModpackTools.Core.Processes;
 
+// The public name is retained for existing callers. Unix starts regular children via Process.Start.
 // Process.Start supplies a null lpApplicationName on Windows, imposing MAX_PATH
 // on the executable parsed from the command line. Keep extended names at this
 // boundary and supply the application explicitly; never shorten or relocate cwd.
@@ -15,7 +16,7 @@ public sealed partial class WindowsProcess : IDisposable
     private Process? process;
     private StreamWriter? input;
     private StreamReader? output, error;
-    private WindowsProjectIdentity? workingDirectory;
+    private DirectoryIdentity? workingDirectory;
     public ProcessStartInfo StartInfo { get; init; } = new();
     internal int Id => Required.Id;
     public SafeProcessHandle SafeHandle => Required.SafeHandle;
@@ -111,7 +112,7 @@ public sealed partial class WindowsProcess : IDisposable
             {
                 // CreateProcess's cwd has a separate Win32 limit. An existing
                 // short name changes no files or global policy; verify identity.
-                workingDirectory = WindowsProjectIdentity.Open(cwd);
+                workingDirectory = DirectoryIdentity.Open(cwd);
                 var buffer = new char[32768]; uint length;
                 fixed (char* pointer = buffer) length = GetShortPathNameW(WindowsNativePath.From(cwd), pointer, (uint)buffer.Length);
                 if (length != 0 && length < buffer.Length)
@@ -122,7 +123,7 @@ public sealed partial class WindowsProcess : IDisposable
                 }
                 if (cwd.Length >= 248) throw new DomainException("Build.WorkingDirectoryTooLong", "Windows cannot start in this directory and no usable short name exists; use a shorter native state directory",
                     "use a shorter native state directory on this volume", "InvalidArgument", originalDirectory);
-                using var alias = WindowsProjectIdentity.Open(cwd);
+                using var alias = DirectoryIdentity.Open(cwd);
                 if (alias.Value.FileIdentity != workingDirectory.Value.FileIdentity) throw new IOException("Short working directory identity differs from the requested directory");
             }
             startup.Flags = 0x100; // STARTF_USESTDHANDLES, including inherited Nu/CI pipes

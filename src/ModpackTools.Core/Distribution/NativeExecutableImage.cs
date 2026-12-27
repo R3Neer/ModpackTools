@@ -19,7 +19,7 @@ internal static class NativeExecutableImage
 
     internal static void Verify(string path, bool requireExecutableMode)
     {
-        WindowsProjectIdentity.GuardAncestors(path);
+        DirectoryIdentity.GuardAncestors(path);
         using var input = TransactionFiles.OpenRead(path);
         if (!OperatingSystem.IsWindows() && requireExecutableMode)
         {

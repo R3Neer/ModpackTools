@@ -30,7 +30,7 @@ public static class ContentMaterialization
             throw Error("InvalidPlan", "Content plan is incomplete or exceeds its quota");
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(stage.Root);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(stage.Root);
             var metadata = EditorialMetadataReader.Read(stage); var data = metadata.Data.Entries;
             var content = metadata.Content?.Entries ?? ImmutableDictionary<string, PsdValue>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase);
             var outputs = new List<(string Path, string Text)>(); var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -81,7 +81,7 @@ public static class ContentMaterialization
             // the first stage write. An IO failure is handled by the outer stage owner.
             foreach (var output in outputs)
             {
-                cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(output.Path);
+                cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(output.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(output.Path)!); File.WriteAllText(output.Path, output.Text, Utf8);
             }
             foreach (var receipt in receipts)

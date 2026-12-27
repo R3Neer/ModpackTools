@@ -35,7 +35,7 @@ public static class ArtifactFreshness
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            using var identity = WindowsProjectIdentity.Open(project.Root);
+            using var identity = DirectoryIdentity.Open(project.Root);
             try { baseline = ProjectDiff.Latest(project, cancellation); }
             catch (DomainException error) when (error.Id == "ModpackTools.Diff.BaselineNotFound") { return new("missing", "", null, Empty, ""); }
             var config = MutationConfiguration.Resolve(project, configurationDirectory);
@@ -62,7 +62,7 @@ public static class ArtifactFreshness
                 writer => JsonSerializer.Serialize(writer, new ArtifactFreshnessCache(2, before, result), ArtifactFreshnessJsonContext.Default.ArtifactFreshnessCache),
                 () => new DomainException("Build.FreshnessCacheLimit", "Artifact freshness cache exceeds its byte quota", "increase the bounded cache quota", "LimitsExceeded", cachePath),
                 details => new DomainException("Build.FreshnessCacheWriteFailed", "Artifact freshness cache could not be written", "check configuration-directory permissions", "WriteError", cachePath, details: details),
-                beforeCommit: () => { WindowsProjectIdentity.GuardAncestors(cachePath); AssertUnchanged(); });
+                beforeCommit: () => { DirectoryIdentity.GuardAncestors(cachePath); AssertUnchanged(); });
             return result;
 
             string Fingerprint()
@@ -83,9 +83,9 @@ public static class ArtifactFreshness
                 if (!File.Exists(cachePath)) return null;
                 try
                 {
-                    WindowsProjectIdentity.GuardAncestors(cachePath);
+                    DirectoryIdentity.GuardAncestors(cachePath);
                     using var file = TransactionFiles.OpenRead(cachePath);
-                    WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumCacheBytes, cachePath);
+                    DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumCacheBytes, cachePath);
                     if (file.Length > limits.MaximumCacheBytes) return null;
                     var cache = JsonSerializer.Deserialize(file, ArtifactFreshnessJsonContext.Default.ArtifactFreshnessCache);
                     if (cache is not { SchemaVersion: 2, Status: { } status } || cache.Fingerprint != before || status.State is not ("current" or "stale")
