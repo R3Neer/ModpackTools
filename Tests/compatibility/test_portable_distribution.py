@@ -177,8 +177,9 @@ def check_portable(args, root, environment):
     try:
         versioned = application / "versions" / first["build_id"] / stable.name
         lost_owner = native_process(versioned, ["--version", "--no-human"], environment, code=1)
-        require(not lost_owner.stdout and "installation.json" in lost_owner.stderr,
-                "The versioned launcher ran without installation ownership.")
+        require(not lost_owner.stdout and "ModpackTools.Installation.InvalidOwner" in lost_owner.stderr
+                and "installation.json" in lost_owner.stderr,
+                f"The versioned launcher did not diagnose missing installation ownership: {lost_owner.stderr!r}")
     finally:
         for marker, original_bytes in zip(markers, saved, strict=True):
             marker.write_bytes(original_bytes)

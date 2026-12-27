@@ -23,7 +23,7 @@ public static class NativeVersionPublication
         if (string.Equals(source.Value.CanonicalRoot, root, HostPlatform.PathComparison)
             || TransactionFiles.IsBelow(source.Value.CanonicalRoot, root) || TransactionFiles.IsBelow(root, source.Value.CanonicalRoot))
             throw Error("UnsafeDestination", "Prepared package and version store must be separate trees", root);
-        await using var lease = await NamedProjectLease.AcquireAsync(versionStore.FileIdentity).ConfigureAwait(false);
+        await using var lease = await NamedProjectLease.AcquireAsync(versionStore.FileIdentity, parent).ConfigureAwait(false);
         var target = TransactionFiles.Within(root, prepared.Manifest.BuildId);
         if (Directory.Exists(target))
         {

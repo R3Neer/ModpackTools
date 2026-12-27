@@ -39,12 +39,12 @@ public static class NativeInstallationRoot
     {
         using var identity = WindowsProjectIdentity.Open(root); identity.AssertDefaultStreamOnly();
         var path = Path.Combine(identity.Value.CanonicalRoot, "installation.json"); WindowsProjectIdentity.GuardAncestors(path);
-        using var stream = TransactionFiles.OpenRead(path);
-        WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, 32768, path, defaultStreamOnly: true);
-        if (stream.Length > 32768) throw Error("InvalidOwner", "Installation owner exceeds its byte quota", path);
-        var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
         try
         {
+            using var stream = TransactionFiles.OpenRead(path);
+            WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, 32768, path, defaultStreamOnly: true);
+            if (stream.Length > 32768) throw Error("InvalidOwner", "Installation owner exceeds its byte quota", path);
+            var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
             using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 8 }); var value = document.RootElement;
             Fields(value, "schema_version", "install_id", "root", "nu_executable", "bootstrap_protocol");
             Fields(value.GetProperty("root"), "canonical_root", "file_identity");
@@ -55,6 +55,8 @@ public static class NativeInstallationRoot
                 throw Error("InvalidOwner", "Installation ownership or physical identity is invalid", path);
             ValidateEncoding(owner.NuExecutable); ValidateTopology(identity.Value.CanonicalRoot); identity.AssertCurrent(); return owner;
         }
+        catch (FileNotFoundException)
+        { throw Error("InvalidOwner", "Installation owner record is missing", path); }
         catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException or FormatException)
         { throw Error("InvalidOwner", "Installation owner JSON is invalid", path, error.Message); }
     }
@@ -66,7 +68,7 @@ public static class NativeInstallationRoot
         try
         {
             if (identity.Value != owner.Root) throw Error("RootChanged", "Installation directory identity changed", root);
-            lease = await NamedProjectLease.AcquireAsync(owner.Root.FileIdentity).ConfigureAwait(false);
+            lease = await NamedProjectLease.AcquireAsync(owner.Root.FileIdentity, identity).ConfigureAwait(false);
             if (Read(root) != owner) throw Error("RootChanged", "Installation owner changed before admission", root);
             return new(owner, identity, lease);
         }
