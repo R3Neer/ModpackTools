@@ -36,6 +36,21 @@ internal static class ArtifactFreshnessContracts
             Assert(current.State == "current" && !current.FromCache, "uncached complete artifact verified");
             var cached = await Read(true);
             Assert(cached.State == "current" && cached.FromCache, "strong identity hit needs no Packwiz execution");
+            var caseSibling = Path.Combine(home, "Pack with spaces");
+            if (!OperatingSystem.IsWindows() && !Directory.Exists(caseSibling))
+            {
+                foreach (var original in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    var copy = Path.Combine(caseSibling, Path.GetRelativePath(root, original));
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.Copy(original, copy);
+                }
+                var sibling = ProjectReader.Read(caseSibling);
+                var observedSibling = await ArtifactFreshness.ReadAsync(sibling, config, state, Tool, Environment.ProcessPath!);
+                Assert(observedSibling.State == "current" && !observedSibling.FromCache, "case-distinct sibling gets its own verification");
+                var observedOriginal = await Read(true);
+                Assert(observedOriginal.State == "current" && observedOriginal.FromCache, "case-distinct cache entries do not replace each other");
+            }
             File.WriteAllText(manifest, "description=\"changed description\"\n" + File.ReadAllText(manifest));
             var stale = await Read(false);
             Assert(stale.State == "stale" && !stale.FromCache && stale.Comparison.Changed.Single().Path == "summary", "changed summary cannot be called current");

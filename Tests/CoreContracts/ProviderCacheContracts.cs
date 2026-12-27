@@ -38,6 +38,17 @@ internal static class ProviderCacheContracts
             if (Expect(ProviderCacheStatus.Fresh).Version!.Files.Any(file => !file.Primary)) throw new InvalidOperationException("Provider Boolean text comparison changed.");
             try { ProviderVersionCache.Read(root, "none", now, new(MaximumNodes: 0)); throw new InvalidOperationException("Provider policy not validated upfront."); }
             catch (DomainException exception) when (exception.Id == "ModpackTools.Metadata.InvalidProviderCachePolicy") { }
+            if (!OperatingSystem.IsWindows())
+            {
+                Write("{\"id\":\"v1\"}");
+                var regular = path + ".regular";
+                File.Move(path, regular);
+                File.CreateSymbolicLink(path, regular);
+                Expect(ProviderCacheStatus.Unreadable);
+                File.Delete(path);
+                Directory.CreateDirectory(path);
+                Expect(ProviderCacheStatus.Missing);
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
         void Write(string text) { File.WriteAllText(path, text); File.SetLastWriteTimeUtc(path, now.UtcDateTime); }

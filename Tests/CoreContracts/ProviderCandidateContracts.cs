@@ -45,6 +45,15 @@ internal static class ProviderCandidateContracts
             Assert((project with { RawKind = "shader" }).CandidateEndpoint("1.21", "quilt") == "project/p1/version?game_versions=%5B%221.21%22%5D", "shader E43");
             Assert((project with { RawKind = "resourcepack" }).CandidateEndpoint("1.21", "quilt").EndsWith("&loaders=%5B%22minecraft%22%5D", StringComparison.Ordinal), "resource query");
             Assert(!Directory.EnumerateFiles(Path.Combine(directory, "metadata"), "*.tmp").Any(), "owned temporary cleanup");
+            if (!OperatingSystem.IsWindows())
+            {
+                var cached = PathFor(endpoint);
+                var regular = cached + ".regular";
+                File.Move(cached, regular);
+                File.CreateSymbolicLink(cached, regular);
+                try { _ = await Observe(); throw new InvalidOperationException("Linked candidate cache was accepted."); }
+                catch (DomainException error) { Assert(error.Id == "ModpackTools.Metadata.InvalidProviderResponse", "linked cache keeps the candidate error contract"); }
+            }
         }
         finally { Directory.Delete(directory, recursive: true); }
         Task<ProviderCandidateObservation> Observe() => ProviderCandidates.ObserveAsync(directory, "p1", "1.21", "quilt", now);

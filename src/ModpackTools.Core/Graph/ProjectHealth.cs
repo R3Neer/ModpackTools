@@ -4,6 +4,7 @@ using ModpackTools.Core.Data;
 using ModpackTools.Core.Inventory;
 using ModpackTools.Core.Projects;
 using ModpackTools.Core.Providers;
+using ModpackTools.Core.Transactions;
 using ModpackTools.Core.Versions;
 
 namespace ModpackTools.Core.Graph;
@@ -162,7 +163,7 @@ public static class ProjectHealth
     internal static string Contained(string root, string relative)
     {
         var path = Path.GetFullPath(Path.Combine(root, relative));
-        if (!path.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        if (!TransactionFiles.IsBelow(path, root))
             throw new DomainException("Transaction.UnsafePath", $"Path '{relative}' escapes the project", "repair the referenced path", "InvalidData");
         return path;
     }

@@ -41,7 +41,7 @@ public static class ProviderVersionCache
         try
         {
             FileStream file;
-            try { file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+            try { file = ProviderCachePath.OpenRead(path); }
             catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException) { return Result(ProviderCacheStatus.Missing); }
             catch (UnauthorizedAccessException) when (Directory.Exists(path)) { return Result(ProviderCacheStatus.Missing); }
             using (file)
