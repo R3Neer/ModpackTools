@@ -18,7 +18,12 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
 
     public static unsafe WindowsProjectIdentity Open(string root)
     {
-        if (!OperatingSystem.IsWindows()) throw Error("UnsupportedPlatform", "Project transactions require Windows file identity support");
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            var opened = PosixFileSystem.OpenIdentity(root);
+            return new(opened.Handle, opened.Identity);
+        }
+        if (!OperatingSystem.IsWindows()) throw Error("UnsupportedPlatform", "Project transactions require native file identity support");
         var absolute = Path.GetFullPath(root); GuardAncestors(absolute);
         // Keep the root open without delete sharing throughout the transaction.
         var handle = CreateFileW(WindowsNativePath.From(absolute), 0x80, 3, 0, 3, 0x02000000 | 0x00200000, 0);
@@ -49,6 +54,11 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
 
     internal static unsafe void AssertStreamBytes(SafeFileHandle file, long maximum, string path, bool defaultStreamOnly = false)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            PosixFileSystem.AssertStreamBytes(file, maximum, path);
+            return;
+        }
         var buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
@@ -81,6 +91,11 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
 
     internal static void GuardAncestors(string path)
     {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            PosixFileSystem.GuardPath(path);
+            return;
+        }
         for (FileSystemInfo? entry = new FileInfo(Path.GetFullPath(path)); entry is not null;
             entry = entry is DirectoryInfo directory ? directory.Parent : ((FileInfo)entry).Directory)
         {

@@ -1,0 +1,107 @@
+using System.ComponentModel;
+using System.Text;
+using System.Text.Json;
+
+namespace ModpackTools.Core.Processes;
+
+public static partial class NativeTool
+{
+    private static async Task<NativeToolResult> RunUnixAsync(WindowsProcess process, byte[] payload, string executable,
+        string directory, NativeToolLimits limits, CancellationToken cancellation)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            throw Error("ProcessOwnershipFailed", "A native tool process group is unavailable on this operating system", executable);
+
+        using var deadline = new CancellationTokenSource(limits.TimeoutMilliseconds);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
+        bool started = false;
+        int group = 0;
+        Task<byte[]>? stderr = null;
+        Task<int>? trailer = null;
+        DomainException? failure = null;
+        DomainException? drainFailure = null;
+        NativeToolResult? result = null;
+
+        try
+        {
+            try { started = process.Start(); }
+            catch (Win32Exception error) { throw Error("ProcessStartFailed", "Native helper could not start", process.StartInfo.FileName, error.Message); }
+            if (!started) throw Error("ProcessStartFailed", "Native helper did not start", process.StartInfo.FileName);
+
+            var commands = process.StandardInput.BaseStream;
+            var response = process.StandardOutput.BaseStream;
+            stderr = CaptureErrorAsync(process.StandardError.BaseStream);
+            await UnixToolHost.StartWorkerAsync(commands, response, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
+            group = process.Id;
+            await UnixToolHost.WriteFrameAsync(commands, payload, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
+            int maximum = checked(limits.MaximumOutputBytes * 6 + 65536);
+            var bytes = await UnixToolHost.ReadFrameAsync(response, maximum, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
+            trailer = response.ReadAsync(new byte[1]).AsTask();
+            result = ReadResult(bytes);
+            CheckResult(result, executable);
+        }
+        catch (OperationCanceledException)
+        {
+            failure = drainFailure ?? (cancellation.IsCancellationRequested
+                ? new DomainException("Core.OperationCancelled", "Native tool execution was cancelled", "retry when ready", "OperationStopped", executable)
+                : Error("ProcessTimeout", "Native tool deadline expired", executable, category: "OperationStopped"));
+        }
+        catch (DomainException error) { failure = error; }
+        catch (EndOfStreamException error)
+        { failure = Error("InvalidHelperResult", "Native helper exited before its private result was complete", process.StartInfo.FileName, error.Message); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        { failure = Error("ProcessIoFailed", "Native tool protocol IO failed", executable, error.Message); }
+        finally
+        {
+            if (started)
+            {
+                using var cleanup = new CancellationTokenSource(limits.CleanupMilliseconds);
+                if (trailer is null) stop.Cancel();
+                try
+                {
+                    process.CloseInputLease();
+                    if (group == 0 && !process.HasExited) process.Kill(entireProcessTree: false);
+                    await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
+                    while (group != 0 && !UnixProcessGroup.IsQuiescent(group))
+                        await Task.Delay(10, cleanup.Token).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is DomainException or OperationCanceledException or Win32Exception
+                    or InvalidOperationException or IOException or UnauthorizedAccessException)
+                {
+                    var retained = Error("ProcessOwnershipUncertain", "Tool termination could not be confirmed; retain its stage", directory,
+                        "Primary: " + (failure?.Message ?? "completed") + "; Cleanup: " + error.Message, "OperationStopped");
+                    retained.Data["ModpackTools.RetainStage"] = true;
+                    failure = retained;
+                }
+
+                try
+                {
+                    if (trailer is not null && await trailer.WaitAsync(cleanup.Token).ConfigureAwait(false) != 0)
+                        failure ??= Error("InvalidHelperResult", "Native helper produced trailing result bytes", process.StartInfo.FileName);
+                    if (stderr is not null && await stderr.WaitAsync(cleanup.Token).ConfigureAwait(false) is { Length: > 0 } errors)
+                        failure ??= Error("InvalidHelperResult", "Native helper failed outside its private result protocol", process.StartInfo.FileName,
+                            Encoding.UTF8.GetString(errors));
+                }
+                catch (Exception error) when (error is DomainException or OperationCanceledException or IOException)
+                {
+                    failure ??= drainFailure ?? Error("ProcessIoFailed", "Native helper output could not be read", process.StartInfo.FileName, error.Message);
+                }
+                finally { stop.Cancel(); }
+            }
+        }
+
+        if (failure is not null) throw failure;
+        return result!;
+
+        async Task<byte[]> CaptureErrorAsync(Stream stream)
+        {
+            try { return await ReadBoundedAsync(stream, 65536, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception error) when (error is DomainException or IOException)
+            {
+                drainFailure = error as DomainException ?? Error("ProcessIoFailed", "Native helper output could not be read", process.StartInfo.FileName, error.Message);
+                stop.Cancel();
+                throw drainFailure;
+            }
+        }
+    }
+}

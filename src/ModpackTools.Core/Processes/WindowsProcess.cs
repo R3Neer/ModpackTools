@@ -17,6 +17,7 @@ public sealed partial class WindowsProcess : IDisposable
     private StreamReader? output, error;
     private WindowsProjectIdentity? workingDirectory;
     public ProcessStartInfo StartInfo { get; init; } = new();
+    internal int Id => Required.Id;
     public SafeProcessHandle SafeHandle => Required.SafeHandle;
     public int ExitCode => Required.ExitCode;
     public bool HasExited => Required.HasExited;
@@ -27,19 +28,53 @@ public sealed partial class WindowsProcess : IDisposable
     public Task WaitForExitAsync(CancellationToken cancellation = default) => Required.WaitForExitAsync(cancellation);
     public void Kill(bool entireProcessTree) => Required.Kill(entireProcessTree);
 
+    internal void CloseInputLease()
+    {
+        // The private protocol writes binary frames directly to this stream.
+        // Release the pipe without flushing the unused text encoder.
+        var stream = input?.BaseStream;
+        input = null;
+        stream?.Dispose();
+    }
+
     public static WindowsProcess StartNew(ProcessStartInfo start)
     {
         var child = new WindowsProcess { StartInfo = start };
-        try { child.Start(); return child; }
+        try
+        {
+            if (!child.Start()) throw new InvalidOperationException("Native process did not start");
+            return child;
+        }
         catch { child.Dispose(); throw; }
     }
 
-    public unsafe bool Start()
+    public bool Start()
     {
         if (process is not null) throw new InvalidOperationException("Process already started");
         var start = StartInfo;
-        if (!OperatingSystem.IsWindows() || start.UseShellExecute || !Path.IsPathFullyQualified(start.FileName))
-            throw new InvalidOperationException("Native process startup requires Windows and an absolute executable without a shell");
+        if (start.UseShellExecute || !Path.IsPathFullyQualified(start.FileName))
+            throw new InvalidOperationException("Native process startup requires an absolute executable without a shell");
+        if (OperatingSystem.IsWindows()) return StartWindows(start);
+
+        var child = new Process { StartInfo = start };
+        try
+        {
+            if (!child.Start()) { child.Dispose(); return false; }
+            process = child;
+            if (start.RedirectStandardInput) input = child.StandardInput;
+            if (start.RedirectStandardOutput) output = child.StandardOutput;
+            if (start.RedirectStandardError) error = child.StandardError;
+            return true;
+        }
+        catch
+        {
+            child.Dispose();
+            throw;
+        }
+    }
+
+    private unsafe bool StartWindows(ProcessStartInfo start)
+    {
         var command = string.Join(' ', new[] { start.FileName }.Concat(start.ArgumentList).Select(Quote));
         if (command.Length >= 32767) throw new Win32Exception(206, "Native command line exceeds the Windows Unicode limit");
         var environment = string.Join('\0', start.Environment.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)

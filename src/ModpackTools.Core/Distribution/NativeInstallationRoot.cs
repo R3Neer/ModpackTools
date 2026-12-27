@@ -10,11 +10,10 @@ public sealed record NativeInstallationOwner(int SchemaVersion, string InstallId
 
 public static class NativeInstallationRoot
 {
-    public static NativeInstallationOwner Create(string root, string nuExecutable)
+    public static NativeInstallationOwner Create(string root, string? nuExecutable = null)
     {
-        root = Path.GetFullPath(root); nuExecutable = Path.GetFullPath(nuExecutable);
-        ValidateEncoding(root); ValidateEncoding(nuExecutable); WindowsProjectIdentity.GuardAncestors(root); WindowsProjectIdentity.GuardAncestors(nuExecutable);
-        if (!File.Exists(nuExecutable)) throw Error("NuMissing", "Select the existing native Nushell executable", nuExecutable);
+        root = Path.GetFullPath(root); nuExecutable = ResolveNuExecutable(nuExecutable);
+        ValidateEncoding(root); WindowsProjectIdentity.GuardAncestors(root);
         if (!Directory.Exists(Path.GetDirectoryName(root))) throw Error("ParentMissing", "Create or select the explicit application parent directory first", root);
         if (!WindowsDirectoryReservation.TryCreate(root)) throw Error("RootOccupied", "A new installation requires an unused explicit application directory", root);
         try
@@ -51,7 +50,8 @@ public static class NativeInstallationRoot
             Fields(value.GetProperty("root"), "canonical_root", "file_identity");
             var owner = JsonSerializer.Deserialize(bytes, NativeRootJson.Default.NativeInstallationOwner);
             if (owner is null || owner.SchemaVersion != 1 || owner.BootstrapProtocol != 1 || !Guid.TryParseExact(owner.InstallId, "N", out _)
-                || owner.Root != identity.Value || string.IsNullOrWhiteSpace(owner.NuExecutable) || !Path.IsPathFullyQualified(owner.NuExecutable))
+                || owner.Root != identity.Value || owner.NuExecutable is null
+                || (owner.NuExecutable.Length > 0 && !Path.IsPathFullyQualified(owner.NuExecutable)))
                 throw Error("InvalidOwner", "Installation ownership or physical identity is invalid", path);
             ValidateEncoding(owner.NuExecutable); ValidateTopology(identity.Value.CanonicalRoot); identity.AssertCurrent(); return owner;
         }
@@ -71,6 +71,17 @@ public static class NativeInstallationRoot
             return new(owner, identity, lease);
         }
         catch { if (lease is not null) await lease.DisposeAsync().ConfigureAwait(false); identity.Dispose(); throw; }
+    }
+
+    internal static string ResolveNuExecutable(string? executable)
+    {
+        if (string.IsNullOrEmpty(executable))
+            return "";
+        var absolute = Path.GetFullPath(executable);
+        ValidateEncoding(absolute);
+        WindowsProjectIdentity.GuardAncestors(absolute);
+        if (!File.Exists(absolute)) throw Error("NuMissing", "Select the existing native Nushell executable", absolute);
+        return absolute;
     }
 
     private static void ValidateTopology(string root)

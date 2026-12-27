@@ -15,8 +15,8 @@ function Invoke-InstallationFixture($Request) {
     if($capture.Stderr){throw "Unexpected inspector stderr: $($capture.Stderr)"}
     [pscustomobject]@{Exit=$capture.Exit;Result=($capture.Stdout|ConvertFrom-Json)}
 }
-function Create-Fixture([string]$Name,[string]$Assets) {
-    $archive=Join-Path $run ($Name+'.zip');$fixture=Invoke-InstallationFixture @{CreateFixture=$true;ArchivePath=$archive;Executable=[IO.Path]::GetFullPath($NativeExecutable);LauncherExecutable=$launcherPath;PayloadDirectory=$Assets}
+function Create-Fixture([string]$Name,[string]$Assets,[string]$Core=$NativeExecutable) {
+    $archive=Join-Path $run ($Name+'.zip');$fixture=Invoke-InstallationFixture @{CreateFixture=$true;ArchivePath=$archive;Executable=[IO.Path]::GetFullPath($Core);LauncherExecutable=$launcherPath;PayloadDirectory=$Assets}
     if($fixture.Exit -ne 0){throw 'Fixture package creation failed'}
     return $fixture.Result
 }
@@ -37,15 +37,13 @@ try {
     $machine=Invoke-NativeTestProcess $stable @('--version','--no-human')
     if($machine.Exit -ne 0 -or $machine.Stderr -or ($machine.Stdout|ConvertFrom-Json).data.version.version -cne $expectedVersion){throw "Stable machine launcher failed without PATH: $($machine|ConvertTo-Json -Compress)"}
     $human=Invoke-NativeTestProcess $stable @('--version') -TimeoutMilliseconds 60000 -CloseInput
-    if($human.Exit -ne 0 -or ($human.Stderr+$human.Stdout) -notmatch [regex]::Escape($expectedVersion) -or ($human.Stderr+$human.Stdout).Contains([string][char]27)){throw "Stable human launcher failed without PowerShell: $($human.Stdout) $($human.Stderr)"}
+    if($human.Exit -ne 0 -or ($human.Stderr+$human.Stdout) -notmatch [regex]::Escape($expectedVersion) -or ($human.Stderr+$human.Stdout).Contains([string][char]27)){throw "Stable human launcher failed without a shell on PATH: $($human.Stdout) $($human.Stderr)"}
     $occupied=Invoke-InstallationFixture @{ArchivePath=$fixture.ArchivePath;ArchiveSha256=$fixture.ArchiveSha256;StagingParent=(Join-Path $run 'prepared');InitializeInstallation=$app;NuExecutable=[IO.Path]::GetFullPath($NuExecutable)}
     if($occupied.Exit -ne 1 -or $occupied.Result.Id -ne 'ModpackTools.Installation.RootOccupied' -or (Get-Content -LiteralPath (Join-Path $app 'installation.json') -Raw|ConvertFrom-Json).root.file_identity -notmatch '^[0-9a-f]{48}$'){throw 'Existing managed root was adopted or damaged'}
     [IO.File]::AppendAllText((Join-Path $installed.Directory 'cli.nu'),'foreign edit')
     $altered=Invoke-NativeTestProcess $stable @('--version','--no-human')
     if($altered.Exit -ne 1 -or $altered.Stderr -notmatch 'ModpackTools.Package.StageChanged'){throw 'Launcher executed an altered immutable bundle'}
-    $waitAssets=Join-Path $run 'wait assets';[void][IO.Directory]::CreateDirectory($waitAssets)
-    [IO.File]::WriteAllText((Join-Path $waitAssets 'cli.nu'),'def --wrapped main [...args: string] { "ready" | save $env.MODPACKTOOLS_TEST_READY_PATH; while not ($env.MODPACKTOOLS_TEST_RELEASE_PATH | path exists) { sleep 20ms }; print "done" }')
-    $waitFixture=Create-Fixture wait $waitAssets;$waitApp=Join-Path $run 'waiting app';$waitInstalled=Prepare-Root $waitFixture $waitApp
+    $waitFixture=Create-Fixture wait $payload $inspectorPath;$waitApp=Join-Path $run 'waiting app';$waitInstalled=Prepare-Root $waitFixture $waitApp
     $env:MODPACKTOOLS_TEST_READY_PATH=Join-Path $run 'child ready';$env:MODPACKTOOLS_TEST_RELEASE_PATH=Join-Path $run 'child release'
     $start=[Diagnostics.ProcessStartInfo]::new((Join-Path $waitApp 'bin/modpack.exe'));$start.UseShellExecute=$false;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true;$start.ArgumentList.Add('fixture-wait')
     $waitingProcess=[Diagnostics.Process]::Start($start);$waitOut=$waitingProcess.StandardOutput.ReadToEndAsync();$waitErr=$waitingProcess.StandardError.ReadToEndAsync()

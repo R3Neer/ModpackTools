@@ -15,7 +15,7 @@ public static class NativeInstallation
         CancellationToken cancellation = default, Action<NativePackageProgress>? progress = null, string? expectedGeneration = null, string? expectedVersion = null)
     {
         root = FileTreeTransaction.CanonicalFutureDirectory(root); stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-        if (StringComparer.OrdinalIgnoreCase.Equals(root, stateDirectory) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
+        if (string.Equals(root, stateDirectory, HostPlatform.PathComparison) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
             throw Error("UnsafeState", "Application and recovery-state directories must be separate trees", stateDirectory);
         var temporary = GetPreparationParent(root, stateDirectory);
         var prepared = NativePackageArchive.Prepare(archive, sha256, temporary, cancellation: cancellation, progress: progress);
@@ -25,14 +25,15 @@ public static class NativeInstallation
         {
             if (expectedVersion is not null && prepared.Manifest.Version != expectedVersion)
                 throw Error("VersionMismatch", "Package public version differs from the selected release", prepared.Directory);
-            if (StringComparer.OrdinalIgnoreCase.Equals(prepared.Identity.CanonicalRoot, root) || TransactionFiles.IsBelow(prepared.Identity.CanonicalRoot, root)
+            if (string.Equals(prepared.Identity.CanonicalRoot, root, HostPlatform.PathComparison) || TransactionFiles.IsBelow(prepared.Identity.CanonicalRoot, root)
                 || TransactionFiles.IsBelow(root, prepared.Identity.CanonicalRoot)) throw Error("UnsafePreparation", "Prepared and installed application trees must be separate", prepared.Directory);
-            if (StringComparer.OrdinalIgnoreCase.Equals(prepared.Identity.CanonicalRoot, stateDirectory) || TransactionFiles.IsBelow(prepared.Identity.CanonicalRoot, stateDirectory)
+            if (string.Equals(prepared.Identity.CanonicalRoot, stateDirectory, HostPlatform.PathComparison) || TransactionFiles.IsBelow(prepared.Identity.CanonicalRoot, stateDirectory)
                 || TransactionFiles.IsBelow(stateDirectory, prepared.Identity.CanonicalRoot)) throw Error("UnsafeState", "Prepared packages and recovery-state directories must be separate trees", stateDirectory);
-            var selectedNu = install ? Path.GetFullPath(nu ?? throw Error("NuRequired", "Select the existing Nushell executable explicitly for a new installation", root))
+            var selectedNu = install ? NativeInstallationRoot.ResolveNuExecutable(nu)
                 : NativeInstallationRoot.Read(root).NuExecutable;
             // Reject malformed roles/unsupported Nu before reserving a new root.
-            await NativeInstallationSmoke.VerifyAsync(prepared, selectedNu, nativeHost, cancellation).ConfigureAwait(false);
+            await NativeInstallationSmoke.VerifyAsync(prepared, selectedNu, nativeHost, cancellation,
+                requireNu: install && selectedNu.Length > 0, verifyPortableLauncher: true).ConfigureAwait(false);
             if (install) { _ = NativeInstallationRoot.Create(root, selectedNu); created = true; }
             await using var admission = await NativeInstallationRoot.AcquireAsync(root).ConfigureAwait(false);
             NativeRetirement.AssertAvailable(root, prepared.Manifest.BuildId);
@@ -91,7 +92,7 @@ public static class NativeInstallation
         string? buildId = null, CancellationToken cancellation = default)
     {
         root = FileTreeTransaction.CanonicalFutureDirectory(root); stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-        if (StringComparer.OrdinalIgnoreCase.Equals(root, stateDirectory) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
+        if (string.Equals(root, stateDirectory, HostPlatform.PathComparison) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
             throw Error("UnsafeState", "Application and recovery-state directories must be separate trees", stateDirectory);
         await using var admission = await NativeInstallationRoot.AcquireAsync(root).ConfigureAwait(false);
         var controlRoot = Path.Combine(root, "control");
@@ -113,19 +114,19 @@ public static class NativeInstallation
 
     private static NativeInstallationResult Receipt(string action, string root, NativeControlSwitch control, bool created, bool published) =>
         new(action, root, control.Current.Current.Version, control.Current.Current.BuildId, control.Current.Generation,
-            created, published, true, control.Applied, true, Path.Combine(root, "bin", "modpack.exe"), Path.Combine(root, "control", "Nushell", "modpack.nu"),
+            created, published, true, control.Applied, true, Path.Combine(root, "bin", NativePackageManifest.LauncherFile), Path.Combine(root, "control", "Nushell", "modpack.nu"),
             control.Diagnostics.Take(8).ToImmutableArray(), Math.Max(0, control.Diagnostics.Length - 8));
 
     public static string GetPreparationParent(string root, string? stateDirectory = null)
     {
         root = FileTreeTransaction.CanonicalFutureDirectory(root);
         var temporary = FileTreeTransaction.CanonicalFutureDirectory(Path.GetTempPath());
-        if (StringComparer.OrdinalIgnoreCase.Equals(temporary, root) || TransactionFiles.IsBelow(temporary, root))
+        if (string.Equals(temporary, root, HostPlatform.PathComparison) || TransactionFiles.IsBelow(temporary, root))
             throw Error("UnsafePreparation", "Temporary package preparation must remain outside the application directory", temporary);
         if (stateDirectory is not null)
         {
             stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-            if (StringComparer.OrdinalIgnoreCase.Equals(temporary, stateDirectory) || TransactionFiles.IsBelow(temporary, stateDirectory))
+            if (string.Equals(temporary, stateDirectory, HostPlatform.PathComparison) || TransactionFiles.IsBelow(temporary, stateDirectory))
                 throw Error("UnsafeState", "Temporary package preparation must remain outside the recovery-state directory", temporary);
         }
         return temporary;

@@ -61,7 +61,7 @@ public static class NativeInstallationControl
         var applicationRoot = Path.GetDirectoryName(controlRoot.CanonicalRoot)!;
         NativeRetirement.AssertAvailable(applicationRoot, version.Manifest.BuildId);
         var expectedVersionPath = Path.Combine(applicationRoot, "versions", version.Manifest.BuildId);
-        if (Path.GetFileName(controlRoot.CanonicalRoot) != "control" || !StringComparer.OrdinalIgnoreCase.Equals(expectedVersionPath, version.Identity.CanonicalRoot))
+        if (Path.GetFileName(controlRoot.CanonicalRoot) != "control" || !string.Equals(expectedVersionPath, version.Identity.CanonicalRoot, HostPlatform.PathComparison))
             throw Error("UnsafeVersion", "Selected version must belong to this installation's immutable version store", version.Directory);
         var selected = new NativeVersionReference(version.Manifest.BuildId, version.Manifest.Version, version.Identity.FileIdentity, version.ArchiveSha256);
         NativeControlGeneration? previous = null;
@@ -105,7 +105,7 @@ public static class NativeInstallationControl
     internal static byte[] Bootstrap(string versionDirectory)
     {
         var module = NuLiteral(Path.Combine(versionDirectory, "Nushell", "modpack.nu"));
-        var executable = NuLiteral(Path.Combine(versionDirectory, "modpacktools.exe"));
+        var executable = NuLiteral(Path.Combine(versionDirectory, NativePackageManifest.CoreFile));
         try
         {
             return new UTF8Encoding(false, true).GetBytes("# Managed ModpackTools bootstrap protocol 1.\nexport use " + module
@@ -139,9 +139,9 @@ public static class NativeInstallationControl
         return new(result.Result, previous, result.Applied, result.Diagnostics);
     }
 
-    private static string NuLiteral(string path)
+    internal static string NuLiteral(string path)
     {
-        var value = path.Replace('\\', '/'); var hashes = "#";
+        var value = path.Replace(Path.DirectorySeparatorChar, '/'); var hashes = "#";
         while (value.Contains("'" + hashes, StringComparison.Ordinal)) hashes += "#";
         return "r" + hashes + "'" + value + "'" + hashes;
     }
