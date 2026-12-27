@@ -49,6 +49,8 @@ def check(executable):
         assert "Unknown command" in explanation and "bad-command" in explanation
         assert "Command.Unknown" in run("bad-command", expected=1)[1]
         assert "\x1b" not in run("bad-\x1b[2J-command", expected=1)[1]
+        extra = run("project", "list", "extra-a", "extra-b", expected=1)[1]
+        assert "extra-a" in extra and "extra-b" in extra, extra
         config = root / "theme.toml"
         env["R3CLI_CONFIG"] = str(config)
         config.write_text('[output]\ncolour="always"\ncharacters="ascii"\nmotion="never"\n', encoding="utf-8")
@@ -56,6 +58,11 @@ def check(executable):
         plain = run("--help", "--color=never")[1]
         assert "\x1b" not in plain and "---" in plain and "─" not in plain
         config.write_text('[output]\ncolour="bad"\n', encoding="utf-8")
+        # Broken themes cannot block recovery through --version or machine mode.
+        assert version in run("-V")[1]
+        assert version in run("-V", human=False)[0]
+        invalid = run("--help", "--ascii", expected=1)[1]
+        assert "InvalidConfiguration" in invalid and "×" not in invalid, invalid
         response, message = run("config", "set", "root", str(root), "--json", expected=1)
         assert json.loads(response)["error"]["id"] == "ModpackTools.Presentation.InvalidConfiguration"
         assert "output.colour" in message and not (root / "configuration").exists()

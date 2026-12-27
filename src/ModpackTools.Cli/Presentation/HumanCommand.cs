@@ -9,21 +9,26 @@ namespace ModpackTools.Cli.Presentation;
 // to the same review token that the adapter protocol uses.
 internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken token)
 {
+    private bool _declined;
+
     internal async Task<CommandResult> RunAsync(CommandInvocation request)
     {
         if (request.IsHelp) return await Execute(request);
         if (request.Command == "config" && request.Operation == "init" && request.Arguments.Length == 1
             && request.Options.Project is null)
             return await ConfigurationWizard.RunAsync(terminal, token);
-        try { return await RunConfiguredAsync(request); }
+        CommandResult result;
+        try { result = await RunConfiguredAsync(request); }
         catch (DomainException error) when (error.Id == "ModpackTools.Configuration.MissingRoot"
             && request.Command is not ("config" or "doctor") && !request.Has("--dry-run") && HumanTerminal.Interactive)
         {
             // MissingRoot comes from preflight, before a project is opened or changed.
             if (!await terminal.ConfirmAsync("No project root is configured. Start setup?", true, token)) throw;
             terminal.Show(await ConfigurationWizard.RunAsync(terminal, token));
-            return await RunConfiguredAsync(request);
+            result = await RunConfiguredAsync(request);
         }
+        // A declined preview has already been displayed. Keep its JSON receipt.
+        return _declined ? result with { View = null } : result;
     }
 
     private async Task<CommandResult> RunConfiguredAsync(CommandInvocation request)
@@ -47,6 +52,9 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
         if (request.Command == "self-update" && request.Arguments.Count(IsYes) > 1)
             return await Execute(request);
         var preview = await Execute(WithoutYes(request));
+        if (request.Has("--yes") && preview.View?.Value is SelfUpdatePresentation { Status: "unavailable" } missing)
+            throw SelfUpdateCommand.MissingAsset(missing.Notice, missing.Source);
+
         var review = preview.View?.Value switch
         {
             ChangesView { Transaction.ChangeCount: > 0, Removal: { } removal } => removal.ReviewToken,
@@ -61,10 +69,14 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
 
     private async Task<bool> ConfirmAsync(CommandInvocation request, CommandResult preview, string prompt, bool defaultYes)
     {
-        if (!request.Has("--yes") && !HumanTerminal.Interactive) return false;
+        if (request.Has("--yes")) return true;
         terminal.Show(preview);
-        if (request.Has("--yes") || await terminal.ConfirmAsync(prompt, defaultYes, token)) return true;
-        terminal.Show([new Info("No changes applied.")]);
+        if (HumanTerminal.Interactive && await terminal.ConfirmAsync(prompt, defaultYes, token)) return true;
+        _declined = true;
+        string message = request.Command == "doctor" ? "No project repairs applied." : "No changes applied.";
+        if (!HumanTerminal.Interactive)
+            message += " Run again with --yes to approve these changes.";
+        terminal.Show([new Info(message)]);
         return false;
     }
 

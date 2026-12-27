@@ -41,7 +41,7 @@ try
     command = CommandInvocation.Parse(request);
     if (human && !command.Options.NoHuman)
     {
-        terminal = HumanTerminal.Open(command.Options);
+        terminal = HumanTerminal.Open(command.Options, version: command.Command == "--version" && !command.IsHelp);
         var interaction = new HumanCommand(terminal, cancellation.Token);
         result = await interaction.RunAsync(command);
     }
@@ -82,7 +82,7 @@ try
         Console.OpenStandardOutput().Write(result.Json.Span);
         Console.WriteLine();
     }
-    terminal?.Show(result);
+    if (result.View is not null) terminal?.Show(result);
     return 0;
 }
 catch (Exception error) when (HumanTerminal.IsOutputFailure(error))
@@ -108,7 +108,12 @@ int WriteFailure(Failure failure)
     }
     if (human && command?.Options.NoHuman != true)
     {
-        try { (terminal ?? new HumanTerminal(R3Cli.OutputConfiguration.Default)).Show(failure); }
+        try
+        {
+            var fallback = R3Cli.OutputConfiguration.Default.WithOverrides(command?.Options.Colour,
+                command?.Options.Ascii ?? args.Contains("--ascii", StringComparer.Ordinal));
+            (terminal ?? new HumanTerminal(fallback)).Show(failure);
+        }
         catch (Exception error) when (HumanTerminal.IsOutputFailure(error)) { TryWriteError(failure.Id); }
     }
     return 1;

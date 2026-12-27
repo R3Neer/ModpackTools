@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ModpackTools.Core;
 using R3Cli;
 
@@ -7,11 +8,13 @@ namespace ModpackTools.Cli.Presentation;
 // so the next response must start with a fresh region.
 internal sealed class HumanTerminal(OutputConfiguration configuration)
 {
-    internal static HumanTerminal Open(PresentationOptions options)
+    internal static HumanTerminal Open(PresentationOptions options, bool version)
     {
         try
         {
-            return new(OutputConfiguration.FromEnvironment().WithOverrides(options.Colour, options.Ascii));
+            // The local version command is also the recovery path for a broken theme.
+            var source = version ? OutputConfiguration.Default : OutputConfiguration.FromEnvironment();
+            return new(source.WithOverrides(options.Colour, options.Ascii));
         }
         catch (OutputConfigurationException error)
         {
@@ -38,8 +41,16 @@ internal sealed class HumanTerminal(OutputConfiguration configuration)
     internal void Show(Failure failure)
     {
         var components = new List<IComponent> { new R3Cli.Failure(failure.Message), new Subtext(failure.Id) };
-        if (failure.Target.ValueKind == System.Text.Json.JsonValueKind.String && failure.Target.GetString() is { Length: > 0 } target)
-            components.Add(new Field("Target", HumanViews.Line(target)));
+        var target = failure.Target;
+        if (target.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in target.EnumerateArray())
+                components.Add(new Field("Target", HumanViews.Line(item.ToString())));
+        }
+        else if (target.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) && target.ToString() is { Length: > 0 } value)
+            components.Add(new Field("Target", HumanViews.Line(value)));
+        if (failure.Id == "ModpackTools.Project.NotSelected")
+            components.Add(new Info("Use --project <id> or set MODPACKTOOLS_PROJECT in your shell."));
         Show(components);
     }
 

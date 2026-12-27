@@ -12,12 +12,12 @@ internal static class VersionListCommand
     internal static async Task<CommandResult> RunAsync(CommandContext call, CancellationToken cancellation)
     {
         var configurationDirectory = call.ConfigurationDirectory;
-        _ = call.Parse();
-        if (call.Arguments.Length != 2)
+        var selectors = call.Parse().Positionals;
+        if (selectors.Count != 1)
             throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", "modpack content versions <selector>",
-                targetData: call.Arguments.Length == 1 ? null : new TextListTarget(call.Arguments.Skip(1).ToArray()));
+                targetData: selectors.Count == 0 ? null : new TextListTarget([.. selectors]));
         var project = call.SelectProject();
-        var view = await CompatibleVersions.ReadForSelectorAsync(project, call.Arguments[1], configurationDirectory, DateTimeOffset.UtcNow,
+        var view = await CompatibleVersions.ReadForSelectorAsync(project, selectors[0], configurationDirectory, DateTimeOffset.UtcNow,
             cancellation: cancellation).ConfigureAwait(false);
         var kind = view.ItemKind switch
         { ContentKind.Mod => "mod", ContentKind.ResourcePack => "resourcepack", ContentKind.ShaderPack => "shaderpack", _ => throw new InvalidOperationException("Unknown content kind.") };

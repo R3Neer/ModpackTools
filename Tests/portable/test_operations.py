@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from test_terminal import interact
+
 
 def project_at(path):
     for directory in ("config", "mods", "resourcepacks", "shaderpacks", "dist"):
@@ -115,6 +117,13 @@ def verify(exe, root, supplied_tool, contracts):
     assert invoke("content", "list", "--type", "mod")["data"]["inventory"]["items"][0]["side"] == "client"
     assert invoke("category", "assign", "local", "1")["data"]["transaction"]["applied"]
 
+    terminal_env = dict(env, TERM="xterm-256color")
+    for option in ("CI", "GITHUB_ACTIONS"):
+        terminal_env.pop(option, None)
+    declined = interact([exe, "--human", "--color=never", "content", "remove", "1"], terminal_env,
+                        [("Remove the listed content?", "no")], 0)
+    assert jar.exists() and declined.count("Review the proposed changes") == 1, declined
+    assert "No changes applied" in declined, declined
     preview = invoke("content", "remove", "1")
     assert preview["data"]["transaction"]["preview"] and jar.exists()
     # Changing project bytes between review and apply must invalidate the review.

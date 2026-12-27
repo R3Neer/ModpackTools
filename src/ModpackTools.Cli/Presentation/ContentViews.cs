@@ -56,9 +56,13 @@ internal static class ContentViews
         EntrySection(title, files.Count, selectable, ["Name", "Source", "Filename"], files.Select(row =>
             new Row(row.Number, row.Item.Name, row.Item.Source.ToString(), row.Item.Filename)));
 
-    private static Section EntrySection(string title, int count, bool selectable, string[] headers, IEnumerable<Row> entries) =>
-        new(title, count, new Table(selectable ? ["#", .. headers] : headers,
-            selectable ? entries : entries.Select(row => new Row(row.Values.Skip(1)))));
+    private static Section EntrySection(string title, int count, bool selectable, string[] headers, IEnumerable<Row> entries)
+    {
+        // Column zero holds a transient selection number. Published builds hide it.
+        var columns = headers.Select((header, i) => new Column(header, i + 1));
+        if (selectable) columns = columns.Prepend(new Column("#", 0));
+        return new(title, count, new Table(columns, entries));
+    }
 
     private static IEnumerable<IComponent> Health(GraphReport report)
     {
@@ -76,7 +80,7 @@ internal static class ContentViews
         yield return result.Applied ? new Success($"Applied {result.ChangeCount} changes.")
             : result.ChangeCount == 0 ? new Info("No changes needed.")
             : new Info(result.DryRun ? "Dry run. No changes applied." : "Review the proposed changes.");
-        if (changes.Removal is { } removal)
+        if (!result.Applied && changes.Removal is { } removal)
         {
             yield return Rows(["Remove", "Version", "Reason"],
                 removal.Items.Select(item => new Row(item.Name, item.VersionId, item.Reason)), "Nothing to remove.");

@@ -32,8 +32,7 @@ internal static class ConfigurationWizard
         terminal.Show([new Field("Root", HumanViews.Line(path)), new Field("Packwiz", HumanViews.Line(tool ?? "auto")),
             new Field("Configuration", HumanViews.Line(directory))]);
         if (!await terminal.ConfirmAsync("Save these settings?", false, token)) throw Cancelled();
-        var result = await ConfigurationCommand.InitializeAsync(new(path, tool), directory, token);
-        return result;
+        return await ConfigurationCommand.InitializeAsync(new(path, tool), directory, token);
     }
 
     private static DomainException Cancelled() => new("Configuration.Cancelled", "Setup cancelled. No settings were changed",

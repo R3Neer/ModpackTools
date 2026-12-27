@@ -66,7 +66,7 @@ internal static class SelfUpdateCommand
             if (!options.Yes || options.Check || !needsConfirmation)
             {
                 if (options.Yes && !available && !upToDate)
-                    throw new DomainException("SelfUpdate.MissingNativeAsset", notice, "wait for an official native release or select a verified local native package", "ObjectNotFound", source);
+                    throw MissingAsset(notice, source);
                 return Emit(new("self-update", upToDate ? "current" : needsConfirmation ? "available" : "unavailable", current.Current.Version,
                     targetVersion, root, source, available, notice, needsConfirmation, needsConfirmation ? token : null, null));
             }
@@ -121,6 +121,10 @@ internal static class SelfUpdateCommand
             }
         }
     }
+
+    internal static DomainException MissingAsset(string notice, string source) =>
+        new("SelfUpdate.MissingNativeAsset", notice, "wait for an official native release or select a verified local native package",
+            "ObjectNotFound", source);
 
     private sealed record Options(bool Check, bool Yes, bool AllowDowngrade, string? Package, string? Sha256);
     private static Options Parse(string[] arguments)

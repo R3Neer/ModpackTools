@@ -13,9 +13,10 @@ internal static class DiffCommand
     internal static async Task<CommandResult> RunAsync(CommandContext call, CancellationToken cancellation)
     {
         var configurationDirectory = call.ConfigurationDirectory;
-        _ = call.Parse();
-        if (call.Arguments.Length != 0) throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", "modpack diff",
-            targetData: call.Arguments.Length == 1 ? new TextTarget(call.Arguments[0]) : new TextListTarget(call.Arguments));
+        var values = call.Parse().Positionals;
+        if (values.Count != 0)
+            throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", "modpack diff",
+                targetData: values.Count == 1 ? new TextTarget(values[0]) : new TextListTarget([.. values]));
         var project = call.SelectProject();
         var state = ToolPaths.StateHome;
         using var output = new NativeOutputBuffer("Diff", "reduce the compared project");
