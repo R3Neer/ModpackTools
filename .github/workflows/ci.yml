@@ -51,6 +51,8 @@ jobs:
         if: runner.os == 'Windows'
         with:
           version: '0.116.1'
+      - name: Check release provenance and package verification
+        run: python Tests/portable/test_release.py
       - name: Publish locked native executables and build the release archive
         id: build
         run: python scripts/build_native.py --contracts
