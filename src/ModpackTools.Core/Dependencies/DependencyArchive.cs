@@ -14,9 +14,8 @@ public static class DependencyArchive
     {
         archivePath = Path.GetFullPath(archivePath);
         WindowsProjectIdentity.GuardAncestors(archivePath);
-        using var input = TransactionFiles.OpenRead(archivePath);
         limits ??= new();
-        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
+        using var input = TransactionFiles.OpenSeekableRead(archivePath, limits.MaximumArchiveBytes);
         return Prepare(input, archivePath, stagingParent, package, limits, cancellation);
     }
 

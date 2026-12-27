@@ -19,6 +19,20 @@ def capture(exe, args, folder):
         assert Path(result["error"]["target"]).samefile(exe)
         result["error"]["target"] = "<executable>"
     assert result["schema_version"] == 1 and result["ok"] == (process.returncode == 0)
+    # v6 adds a setup topic and clarifies shell-specific instructions. Check
+    # every help field's shape and command identity while allowing edited prose.
+    if "help" in result.get("presentation", {}):
+        catalogue = result["presentation"]["help"]
+        assert catalogue["version"] and catalogue["usage"]
+        for entry in catalogue["commands"]:
+            assert set(entry) == {"name", "group", "summary", "description", "usage", "items", "notes", "examples"}
+            assert all(set(item) == {"label", "description"} for item in entry["items"])
+            assert entry["usage"]
+        catalogue["commands"] = [(item["name"], item["group"]) for item in catalogue["commands"]]
+        catalogue["version"] = "<version>"
+    elif result.get("command") == "--version" and result["ok"]:
+        assert result["data"]["version"]["version"]
+        result["data"]["version"]["version"] = "<version>"
     return process.returncode, result
 
 
@@ -42,6 +56,20 @@ def compare(before, after):
     ]
     catalogue = json.loads(Path(__file__).parents[2].joinpath("src/ModpackTools.Cli/Help/catalogue.json").read_text())
     cases.extend([entry["name"], "--help"] for entry in catalogue["commands"])
+    # Cover missing/attached values, aliases and context-specific diagnostics.
+    for route in ("project create", "project register", "project status", "category create",
+                  "category remove", "category assign", "category clear", "content list", "content add",
+                  "content update", "content versions", "content pin", "content unpin", "content remove",
+                  "mod set-side", "resource-pack move", "build", "diff", "self-update"):
+        for operand in ("x", "x y", "--name", "--not-an-option", "--type=", "--dry-run=1",
+                        "--yes=1", "--name=hello", "--strict", "--type mod --type mod",
+                        "--DRY-RUN", "--to 2", "--category 1", "--position 0", "--name --strict",
+                        "name x", "x --verify", "x --strict=yes", "x -n", "--order=1", "--all -p absent"):
+            cases.append(route.split() + operand.split())
+    cases.extend(["content", "search", "--project", "missing", *suffix] for suffix in
+                 (["x"], ["--limit"], ["--type="], ["x", "--unknown"], ["x", "--limit=5"]))
+    cases.extend(["doctor", *suffix] for suffix in
+                 (["--unknown"], ["--fix=1"], ["--strict=1"], ["--yes=1"], ["extra"], ["a", "b"]))
     with tempfile.TemporaryDirectory() as home:
         folder = Path(home)
         for args in cases:
