@@ -1,139 +1,128 @@
 # ModpackTools
 
-ModpackTools manages Minecraft Java modpacks built with Packwiz on Windows x64.
-The executable is compiled with C# Native AOT. PowerShell and the .NET runtime are
-not required. Nushell 0.116.1 or newer provides the human interface and structured
-pipeline values. The machine executable can run without Nushell.
+Manage Minecraft Java modpacks built with Packwiz on **Windows x64, Linux x64 and
+macOS on Apple Silicon**. The native `modpack` launcher renders commands with
+R3CLI. You can run it without installing .NET, Nushell or PowerShell. Use
+`modpack --no-human` for JSON or import the optional Nushell module for records.
 
-Dependency checks inspect declared metadata; they do not launch Minecraft or prove
-that a pack starts. Incomplete evidence remains visible. Use `--strict` where
-incomplete verification must block an operation.
+ModpackTools checks declared dependencies without launching Minecraft. Use
+`--strict` to stop when verification is incomplete. A clean report still needs
+a play test.
 
 ## Installation
 
-Use a trusted native package named `ModpackTools-Native-win-x64-X.Y.Z.zip` and its
-independently trusted SHA256. A release containing only a legacy module ZIP cannot
-be installed or updated through the native installer. Download the package and
-`SHA256SUMS` from the [releases page](https://github.com/R3Neer/ModpackTools/releases).
+Choose the archive for your system from the
+[releases page](https://github.com/R3Neer/ModpackTools/releases) and get
+`SHA256SUMS` for the same version. Version 6 uses these package names.
 
-In Nu, verify the downloaded archive before extracting or executing it:
+| Host | Archive | Check the downloaded file |
+|---|---|---|
+| Windows x64 | `ModpackTools-Native-win-x64-6.0.0.zip` | `Get-FileHash .\ModpackTools-Native-win-x64-6.0.0.zip` |
+| Linux x64 with glibc | `ModpackTools-Native-linux-x64-6.0.0.zip` | `sha256sum ModpackTools-Native-linux-x64-6.0.0.zip` |
+| macOS arm64 | `ModpackTools-Native-osx-arm64-6.0.0.zip` | `shasum -a 256 ModpackTools-Native-osx-arm64-6.0.0.zip` |
 
-```nu
-open --raw 'C:/Downloads/ModpackTools-Native-win-x64-X.Y.Z.zip' | hash sha256
+Compare the full digest with a trusted copy before extracting or running any
+program. The ZIP packages carry checksums. The build does not provide a Windows
+publisher certificate or Apple notarization. Follow your system's trust policy.
+
+### Standalone use
+
+Extract the complete ZIP into its own empty directory. On Linux or macOS use
+`unzip` or an extractor that preserves executable permissions. Run
+`./modpack --help` there, or `.\modpack.exe --help` on Windows. The launcher
+checks the packaged files. Keep them together and store your projects elsewhere.
+Add the extracted directory to your PATH if you want to run `modpack` by name.
+
+### Managed installation
+
+For in-place updates and rollback, run the extracted `modpacktools-setup`
+(`modpacktools-setup.exe` on Windows). Supply a **new directory**, the original
+ZIP and the trusted digest. Replace the three placeholders with your values.
+
+```text
+./modpacktools-setup install --root "<app-directory>" --package "<original-zip>" --sha256 "<trusted-sha256>"
 ```
 
-Compare with the trusted digest. Extract into a temporary directory using your
-archive tool. Run its native installer, supplying an explicit NEW application
-root, the original archive and its digest:
-
-```nu
-^'C:/Downloads/ModpackTools/modpacktools-setup.exe' install --root 'D:/Minecraft/Tools/ModpackTools-App' --nu 'D:/Toolchains/Nushell/bin/nu.exe' --package 'C:/Downloads/ModpackTools-Native-win-x64-X.Y.Z.zip' --sha256 'TRUSTED_SHA256'
-```
-
-Use your actual paths. Keep the application directory separate from source
-checkouts, projects and configuration. The installer verifies the archive and
-checks the executable, bundled presentation and Nu integration before selecting
-the installed version. It never installs a shell or changes profiles, PATH or plugins.
-
-Add this import to your Nu configuration, using your chosen root:
-
-```nu
-use 'D:/Minecraft/Tools/ModpackTools-App/control/Nushell/modpack.nu' *
-```
-
-Open a new Nu session. Run `modpack --version` and `modpack --help`.
-For other shells, optionally add the application's `bin` directory to your user
-PATH, or invoke `bin/modpack.exe` by its full path. Human commands use the Nu
-executable selected during installation. `modpack.exe --no-human` emits a JSON
-envelope without requiring Nu to render it.
-
-Packwiz is needed for creation, refresh and export. Configure an existing executable
-with `modpack config set packwiz <path>`, or review `modpack doctor --fix` to obtain
-the pinned hash-verified Windows build. R3CLI's Nu presentation is bundled.
-Git and a local Minecraft installation are optional integrations.
-
-Executable paths may exceed the traditional Windows path limit. External tools
-also have a Windows working-directory limit: ModpackTools uses an existing 8.3
-short name only after checking that it identifies the same physical directory.
-It does not create aliases or change Windows settings. If no usable short name
-exists, the error identifies the directory; select a shorter
-`MODPACKTOOLS_STATE_HOME` before retrying. Preserve and resolve any pending
-transaction/recovery state before changing that location.
+Keep the application root separate from checkouts, configuration, state and
+projects. Setup verifies the package and runs the native commands before
+activating it. Add the application's `bin` directory to PATH or run
+`<app-directory>/bin/modpack` directly. Setup leaves profiles, PATH and plugins
+alone. You can pass `--nu <path-to-nu>` at installation to check the optional
+Nushell integration too.
 
 ## Updates and rollback
 
-```nu
+Use the managed launcher to check for a newer stable native release, review the
+change, or install a verified local package.
+
+```text
 modpack self-update --check
 modpack self-update
-modpack self-update --yes
-modpack self-update --package 'C:/Downloads/native.zip' --sha256 'TRUSTED_SHA256' --yes
+modpack self-update --package "<original-zip>" --sha256 "<trusted-sha256>"
 ```
 
-Human update defaults to No; without a terminal it cancels. Machine mode applies
-only with explicit `--yes`. Public checks select newer stable native releases;
-legacy-only releases are never substituted. An explicit local package can replace
-a build of the same public version; a lower version also needs `--allow-downgrade`.
-Open a new Nu session after updating. Older sessions retain their original module.
+Approval defaults to No. Use `--yes` for an unattended update. A local package
+can replace a build with the same version. A lower version also needs
+`--allow-downgrade`. For a standalone installation, extract the new package
+in a separate folder and switch to it after verifying it.
 
-Use the installed native helper for explicit rollback:
+Use the installed helper in `<app-directory>/bin` to return to the previous
+version. After closing older sessions, run `cleanup` only if you want to remove
+eligible rollback versions.
 
-```nu
-^'D:/Minecraft/Tools/ModpackTools-App/bin/modpacktools-setup.exe' rollback --root 'D:/Minecraft/Tools/ModpackTools-App'
+```text
+modpacktools-setup rollback --root "<app-directory>"
+modpacktools-setup cleanup --root "<app-directory>"
 ```
 
-Close old Nu sessions before explicitly collecting retired versions:
-
-```nu
-^'D:/Minecraft/Tools/ModpackTools-App/bin/modpacktools-setup.exe' cleanup --root 'D:/Minecraft/Tools/ModpackTools-App'
-```
-
-Cleanup removes eligible rollback versions. It retains active, pinned, changed or
-uncertain trees and reports exact paths; preserve reported recovery evidence.
+Cleanup retains active, pinned, modified or uncertain trees. Preserve the paths
+it reports. On Windows, updating from 5.0.0 through its existing launcher or
+rolling back to it still needs its working Nushell executable. The extracted 6.0
+setup also supports `update --root ... --package ... --sha256 ...`.
 
 ## Five-minute workflow
 
-Set the directory containing your projects:
+Create a directory for your projects first. Run the wizard in a terminal,
+enter that directory and either choose an existing Packwiz executable or accept
+`auto`. Confirm to save both settings together.
 
-```nu
-modpack config set root "D:\Minecraft"
+```text
+modpack config init
 modpack doctor
+modpack doctor --fix
 ```
 
-Create a project:
+If Packwiz is missing, `doctor --fix` offers the verified build. Linux and macOS
+packages include it. Windows downloads it and checks its pinned hash. Git and a
+local Minecraft installation are optional. For scripts, replace the wizard with
+`modpack config set root "<existing-directory>"` and, if needed,
+`modpack config set packwiz "<executable>"`.
 
-```nu
+Create a new project or register an existing Packwiz directory immediately under
+your configured root.
+
+```text
 modpack project create vanilla-plus --name "Vanilla Plus" --minecraft 1.21.1 --loader fabric
-modpack project register existing-pack --path "D:\Minecraft\Existing Pack"
+modpack project register existing-pack --path "<existing-packwiz-directory>"
 ```
 
-Select and inspect it:
+Choose the project with `-p`. The following example previews an installation
+before applying it and checking the exported pack. Searches, new projects and
+remote content resolution can require internet access.
 
-```nu
-modpack project use vanilla-plus
-modpack project status
-modpack content list
-modpack doctor
+```text
+modpack -p vanilla-plus project status
+modpack -p vanilla-plus content search sodium
+modpack -p vanilla-plus content add sodium lithium --dry-run
+modpack -p vanilla-plus content add sodium lithium
+modpack -p vanilla-plus content list
+modpack -p vanilla-plus doctor
+modpack -p vanilla-plus build
+modpack -p vanilla-plus diff
 ```
 
-Preview before mutating:
-
-```nu
-modpack content search sodium
-modpack content add sodium lithium -n
-modpack content update --all -n
-```
-
-Apply and build:
-
-```nu
-modpack content add sodium lithium
-modpack content update --all
-modpack doctor
-modpack build
-modpack diff
-```
-
-Use the imported Nushell command for session-local project selection.
+Set `MODPACKTOOLS_PROJECT` in your environment to select a default for subsequent
+commands. Examples below that omit `-p` assume a selected project.
 
 ## Command map
 
@@ -158,7 +147,7 @@ The normal workflow is:
 Global `--project <id>` or `-p <id>` selects a project for one command and is
 accepted before or after the command:
 
-```nu
+```text
 modpack -p vanilla-plus content list --category unclassified
 modpack doctor --project vanilla-plus
 modpack -p vanilla-plus build
@@ -187,37 +176,48 @@ Global options are `-h/--help`, `-V/--version`, `-p/--project`,
 `--color auto|always|never` and `--ascii`. Common mutation shorthands are
 `-n/--dry-run` and `-y/--yes`.
 
-Machine-output options are `--json` and `--no-human`.
-
 `modpack content search` can run without a selected project. With a project,
 results are filtered by its Minecraft version and loader. Without one, search is
 global; its numbered results can later be passed to `content add <number>` after
 selecting a target project, where normal compatibility validation still applies.
 
-## Nushell pipelines and session selection
+## Native output and optional Nushell integration
 
-Normal commands show R3CLI output. Add `--no-human` to receive Nu records or lists:
+| Invocation | stdout | stderr |
+|---|---|---|
+| `modpack project list` | Empty | Human view |
+| `modpack project list --json` | One JSON result | Human view |
+| `modpack project list --no-human` | One JSON result | Empty on normal execution |
+| `modpacktools project list --json --no-human` | One protocol 1 result | Empty on normal execution |
+
+Use `--no-human` in scripts. The direct host `modpacktools` defaults to JSON.
+The launcher adds `--json` when given `--no-human`. A launcher failure before
+the host starts, such as a package verification failure, reports on stderr.
+Check the exit status as well as the response.
+
+The optional Nushell module returns records and lists. To use it, import
+`<app-directory>/control/Nushell/modpack.nu` from a managed installation, or
+`Nushell/modpack.nu` from the standalone package. For example, in Nushell 0.116.1
+on Windows you can use the following commands.
 
 ```nu
+use 'D:/Minecraft/Tools/ModpackTools-App/control/Nushell/modpack.nu' *
+modpack project use vanilla-plus
 modpack content list --type mod --no-human | where side == client | sort-by name
 modpack project list --no-human | select id name
 ```
 
-The imported `modpack project use <id>` changes `MODPACKTOOLS_PROJECT` in the current
-Nu session after successful validation. An explicit `--project` affects only one
-invocation. An external executable cannot change its parent shell's environment;
-use the imported Nu command for persistent selection within that session.
-
-Direct `modpacktools.exe` is the machine host: use `--json --no-human` for a single
-schema-versioned JSON envelope. `bin/modpack.exe` selects the installed entrypoint;
-`--no-human` selects its machine path. Error envelopes are authoritative and Nu
-converts failures into actionable shell errors. See `docs/nushell.md` in the source repository for the complete adapter contract.
+The imported `project use` sets `MODPACKTOOLS_PROJECT` for that Nu session.
+The external command only validates and reports the selection. It cannot change
+its parent shell. To run the native wizard from Nu, invoke the external launcher
+with `^modpack config init`. Reopen Nushell after updating a loaded module.
+See `docs/nushell.md` in the source repository.
 
 ## Inventory and selectors
 
 Inventory filters compose:
 
-```nu
+```text
 modpack content list --type mod --category performance --side client
 modpack content list --type resourcepack --state active
 modpack content list --source local --match graves
@@ -246,7 +246,7 @@ in first-use order.
 
 ## Removing content
 
-```nu
+```text
 modpack content remove sodium iris -n
 modpack -p vanilla-plus content remove 3 7
 modpack content remove fabric-api --cascade --autoremove -n
@@ -287,7 +287,7 @@ to export the changed pack.
 
 ## Dependency resolution and pins
 
-```nu
+```text
 modpack content add sodium lithium --category performance -n
 modpack content update sodium --to 2
 modpack content update --all --type resourcepack
@@ -333,11 +333,11 @@ Important guarantees:
 - pending recovery journals are handled before another write;
 - `--dry-run` exercises the same planning and validation path without committing.
 
-Normal OneDrive Files On-Demand directories are supported. Real symlinks, junctions and linked paths remain blocked because their external targets cannot be rolled back safely.
+On Windows, normal OneDrive Files On-Demand directories are supported. Real symlinks, junctions and linked paths remain blocked because their external targets cannot be rolled back safely.
 
 ## Doctor, build and verification
 
-```nu
+```text
 modpack doctor
 modpack -p vanilla-plus doctor --details
 modpack doctor --fix --dry-run
@@ -353,13 +353,13 @@ modpack build --strict
 
 `doctor --fix` repairs only issues for which ModpackTools has a determinate safe action. It does not guess editorial metadata, arbitrarily remove content, install Minecraft or silently rebuild a stale artifact.
 
-`build` validates the project, optionally refreshes Packwiz state, exports in isolation and checks the result before replacing the previous artifact. Generated `.mrpack` files live under `dist/` and are output, never a project source of truth.
+`build` validates the project, optionally refreshes Packwiz state, exports in isolation and checks the result before replacing the previous artifact. The staged export excludes local `.modpack/` metadata and `dist/` history. If an old index references either, run a normal build to refresh it before using `--no-refresh`. The `--open` option requests a desktop file browser when available.
 
 ## Resource-pack priority
 
 When `config/defaultoptions-common.toml` exists, enabled resource-pack order can be edited transactionally:
 
-```nu
+```text
 modpack resource-pack enable "Fresh Animations" --position 1
 modpack resource-pack move A B C --position 2
 modpack resource-pack disable A B
@@ -398,42 +398,63 @@ MyPack/
 
 ## Configuration and recovery
 
-Configuration and caches default to `%LOCALAPPDATA%/ModpackTools`, independent of
-application sources and installed versions. `MODPACKTOOLS_CONFIG_HOME` overrides
-that configuration root. Existing supported PSD1 data is parsed by the native tool;
-PowerShell is not executed. `MODPACKTOOLS_PROJECT` is session-local.
+| Host | Configuration and caches | Recovery state |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%/ModpackTools` | `%LOCALAPPDATA%/ModpackTools/native-state` |
+| Linux | `$XDG_CONFIG_HOME/modpacktools` or `~/.config/modpacktools` | `$XDG_STATE_HOME/modpacktools` or `~/.local/state/modpacktools` |
+| macOS | `~/Library/Application Support/ModpackTools` | `~/Library/Application Support/ModpackTools/native-state` |
 
-`MODPACKTOOLS_STATE_HOME` selects recovery state (default
-`%LOCALAPPDATA%/ModpackTools/native-state`). Keep it separate from the application
-and project trees. Preserve pending journals and recovery evidence before changing
-this path. Setup also accepts `--state <directory>`; use the same selection for
-later update, rollback and cleanup operations.
+`MODPACKTOOLS_CONFIG_HOME` and `MODPACKTOOLS_STATE_HOME` override their
+respective directories. Use absolute paths. Existing supported PSD1 data is
+read directly. Keep recovery state outside projects and installations. Preserve
+pending journals before moving state or changing the override. Setup also
+accepts `--state <directory>`. Use the same selection for updates, rollback
+and cleanup.
 
-`MODPACKTOOLS_CORE_PATH` optionally overrides the executable used by a directly
-imported package module for development. Installed control imports bind the selected
-version automatically. A bad override fails explicitly.
+Set `R3CLI_CONFIG` to a TOML file for native presentation. For example, this
+configuration disables movement and uses ASCII decoration.
 
-A personal R3CLI theme can be placed at the configuration root's `theme.toml`.
-`--color auto|always|never`, `NO_COLOR` and `--ascii` control presentation. Human
-output goes to stderr; machine values remain available for pipelines.
+```toml
+[output]
+colour = "auto"
+characters = "ascii"
+motion = "never"
+```
+
+`--color auto|always|never` and `--ascii` override the corresponding preferences
+for one command. `NO_COLOR` suppresses automatic colors. The optional Nushell
+adapter keeps its own `theme.toml` at the configuration root. Its
+`MODPACKTOOLS_CORE_PATH` override is intended for development with a directly
+imported module.
 
 ## Troubleshooting
 
-- After an update, reopen Nu to load the selected version and release old modules.
-- If an old command still loads, inspect your config import and `which modpack`;
-  point them to the chosen application's control import and bin directory.
-- Use `doctor --details` for incomplete verification; it is not proof of runtime success.
-- Use `--no-human` before piping results to `where`, `select` or `sort-by`.
-- Preserve any exact retained-evidence path reported by a failed operation before retrying.
+- If the native wizard is unavailable, check that stdin and stderr are terminals
+  and `CI` is unset. Use `config set` for noninteractive sessions.
+- If the wrong command loads, check PATH and any Nushell import. Use
+  `modpack --version` to identify the native version even with a broken theme.
+- For incomplete dependency verification, use `modpack doctor --details`.
+- On Windows, an external tool can hit a working-directory limit. ModpackTools
+  uses a short alias only when it already identifies the same directory.
+  Resolve pending transactions before choosing a shorter state location.
+- Preserve any recovery paths reported by a failed operation before retrying.
 
 ## Building
 
-Source builds require the pinned SDK in `global.json` and the Windows Native AOT
-C++ linker prerequisites. Publish the CLI, Launcher and Setup projects in Release
-for win-x64, then use `modpacktools-setup.exe --help`
-for package arguments. The native setup `pack` command includes the executables,
-Nu modules, bundled R3CLI, licenses and this README. It excludes development code,
-legacy PowerShell installers and migration documents. Runtime use needs no SDK.
+Use the SDK in `global.json`, Python 3.11 or later, and the
+[Native AOT build prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/)
+for the target operating system. Linux and macOS builds also require Go 1.27.5.
+Build on the target architecture. The build downloads locked dependencies and
+uses the pinned R3CLI submodule.
 
-Maintainer release instructions are in `docs/releasing.md` in the source repository.
-MIT; see [LICENSE](LICENSE).
+```text
+git submodule update --init external/R3CLI
+python scripts/build_native.py --contracts
+```
+
+Find the verified ZIP and `SHA256SUMS` under `artifacts/release`. CI runs
+the native contracts, installation tests and terminal tests on each host.
+See `docs/releasing.md` for publication and `docs/r3cli-integration.md` for the
+presentation and command boundaries.
+
+MIT. See [LICENSE](LICENSE).

@@ -1,11 +1,73 @@
 # R3CLI integration
 
+## Native launcher
+
+The `modpack` launcher runs the native C# command host. It selects human
+presentation by default and adds JSON when requested. Standalone extraction
+and managed installations both use the same host. Direct `modpacktools` and
+`--request-path` keep the noninteractive protocol 1 contract.
+
+`external/R3CLI` pins the C# source. Initialize the submodule and use
+`scripts/build_native.py` to build the host. `ModpackTools.Cli.csproj` supplies
+its assembly name to the R3CLI project for internal per-command color and
+character overrides and the configured activity delay. These options require
+no new public R3CLI methods and do not mutate process environment variables.
+
+### Command and view ownership
+
+- `CommandInvocation` separates global options, project selection and the
+  validated review context from command arguments. `CommandRouter` maps the
+  current syntax to handlers. Its usage lines and the editorial descriptions
+  in `Help/catalogue.json` generate both the protocol catalogue and native help.
+- `CommandContext` resolves configuration and the selected project after syntax
+  checks. Core requests describe operations independently of shell arguments.
+  A future command parser can replace routing and binding while reusing these
+  operations and their result types.
+- `CommandResult` carries both the UTF-8 response and the typed observation used
+  for rendering. Mutating operations prepare their receipts before publishing
+  project changes. Interactive decisions belong to `HumanCommand`. Confirmation
+  never appends an argument to the user's command. Approval tokens bind a
+  review to the files, facts or installation generation it described.
+- `HumanViews`, `ContentViews` and `HelpPage` compose R3CLI components. R3CLI
+  owns text layout, colors, table rendering, width detection and repainting.
+  The command host keeps stdout for JSON and opens a stderr output scope for
+  human views. It removes temporary activity before presenting the final view.
+
+### Configuration and automation
+
+`R3CLI_CONFIG` selects the native TOML file. The launcher applies `--color` and
+`--ascii` for one command. Invalid configuration stops a human command before
+a mutation. Local version and machine queries remain available for recovery.
+A wizard needs interactive stdin and stderr, with `CI` unset. Use
+`modpack --no-human` for scripts. See [installation and output](../README.md).
+
+The optional [Nushell integration](nushell.md) uses protocol 1 to return records
+and session-scoped project selection. Its packaged renderer lives under
+`presentation/r3cli` and continues to use its own `theme.toml` format. Native
+commands can run with an empty PATH. Packwiz is resolved separately.
+
+### Upgrading and testing
+
+Update the pinned submodule to a reviewed `codex/semantic-design` commit,
+refresh the lock files where required and verify the resulting diff. Run
+`Tests/CliContracts` and the Python drivers in `Tests/portable` against the
+published host. CI also checks standalone extraction, offline Packwiz projects,
+interactive decisions, legacy Windows upgrades and the optional adapter.
+The [portability record](migration/native-6-portability.md) links measurements
+and integration checks.
+
+## Historical PowerShell module
+
+The remaining sections describe the older PowerShell source module and its
+separate vendored dependency. They apply when maintaining that module.
+The native launcher never imports it.
+
 ModpackTools consumes the official PowerShell adapter from R3CLI. The revision,
 version and SHA256 hashes in `dependencies.psd1` identify the exact package under
 `Private/vendor/R3CLI`; it is loaded from that path rather than PSModulePath.
 The module remains private and ModpackTools exports only `modpack`.
 
-## Responsibilities
+### Responsibilities
 
 R3CLI owns banners, sections, status symbols, layout, help presentation, the
 canonical palette and diagnostic formatting. ModpackTools owns its command
@@ -29,7 +91,7 @@ machine-output options once, then passes the remaining arguments to the domain
 command parser. Help runs before project or provider access. Version output is a
 single local plain line without network access.
 
-## Human and machine channels
+### Human and machine channels
 
 Machine-readable output is additive. `--json` emits one schema-versioned JSON
 envelope on stdout while retaining the normal R3CLI presentation. In that mode the
@@ -50,7 +112,7 @@ and `project list` unwrap their common collection directly; status and other
 compound results remain records. Human text never becomes the returned Nu value
 and therefore never becomes `$ans.last`.
 
-## Streams and errors
+### Streams and errors
 
 Outside JSON mode, presentation uses information stream 6 and warnings use stream
 3. Neither creates success-pipeline objects. In JSON mode a R3CLI sink writes the
@@ -70,7 +132,7 @@ downstream formatters can remove those sequences according to their own
 stderr, because stdout is reserved for the machine envelope. ASCII changes
 presentation symbols, not names or other user-supplied text.
 
-## Theme compatibility and installation
+### Theme compatibility and installation
 
 `theme.toml` uses `[colours]` and only declares client, host and local by default.
 Other roles inherit R3CLI unless explicitly overridden. Legacy `[colors]` is
@@ -92,7 +154,7 @@ module. The adapter invokes the installed PowerShell module through
 The active-project session state crosses child PowerShell processes through the
 `MODPACKTOOLS_PROJECT` environment variable.
 
-## Updating the dependency
+### Updating the dependency
 
 Changes to general presentation belong in R3CLI. Implement and commit them there,
 then run the development-only update command from the ModpackTools repository:
@@ -108,7 +170,7 @@ vendor files. Python 3.11+ is needed for this maintainer step, not installation
 or runtime. The upstream build normalises text to LF for reproducible hashes.
 The bundled MIT licence remains with the dependency.
 
-## Verification
+### Verification
 
 Run the complete Pester 4.10.1 suite, then the disposable installation scenario:
 
