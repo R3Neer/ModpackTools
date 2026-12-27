@@ -7,15 +7,23 @@ internal static class TransactionFiles
 {
     public static string Within(string root, string relative)
     {
-        if (string.IsNullOrEmpty(relative) || Path.IsPathRooted(relative) || relative.Contains(':')
-            || relative.Replace('\\', '/').Split('/').Any(part => part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ')
+        var normalized = relative?.Replace('\\', '/');
+        if (string.IsNullOrEmpty(normalized) || Path.IsPathRooted(normalized) || normalized.Contains(':')
+            || normalized.Split('/').Any(part => part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ')
                 || StringComparer.InvariantCultureIgnoreCase.Equals(part, ".git")))
             throw WindowsProjectIdentity.Error("UnsafePath", "Transaction relative path is unsafe", relative);
         var absoluteRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var path = Path.GetFullPath(Path.Combine(absoluteRoot, relative));
-        if (!path.StartsWith(absoluteRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        var path = Path.GetFullPath(Path.Combine(absoluteRoot, normalized));
+        if (!IsBelow(path, absoluteRoot))
             throw WindowsProjectIdentity.Error("UnsafePath", "Transaction path escapes its owned root", relative);
         WindowsProjectIdentity.GuardAncestors(path); return path;
+    }
+
+    internal static FileStream OpenRead(string path)
+    {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            return PosixFileSystem.OpenRead(path);
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
     }
 
     public static string? Hash(string path, long maximumBytes, CancellationToken cancellation = default)
@@ -25,7 +33,7 @@ internal static class TransactionFiles
         try { attributes = File.GetAttributes(path); }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
         if ((attributes & FileAttributes.Directory) != 0) throw WindowsProjectIdentity.Error("UnsupportedTopology", "A transaction file path is occupied by a directory", path);
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+        using var file = OpenRead(path);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(65536); long bytes = 0;
         try
@@ -52,7 +60,7 @@ internal static class TransactionFiles
         var owned = false;
         try
         {
-            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+            using (var input = OpenRead(source))
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (input.Length > maximumBytes) throw Limit(source);
@@ -73,8 +81,16 @@ internal static class TransactionFiles
         }
     }
 
-    public static bool IsBelow(string path, string root) => Path.GetFullPath(path).StartsWith(
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    internal static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    public static bool IsBelow(string path, string root)
+    {
+        var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var absolute = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+        return !string.Equals(absolute, directory, PathComparison) && absolute.StartsWith(prefix, PathComparison);
+    }
 
     public static string PublicationRelative(string relative, string transactionId, int index, bool rollback)
     {

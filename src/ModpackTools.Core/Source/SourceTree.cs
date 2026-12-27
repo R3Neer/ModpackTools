@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Frozen;
 using System.Security.Cryptography;
+using ModpackTools.Core.Transactions;
 
 namespace ModpackTools.Core.Source;
 
@@ -69,7 +70,10 @@ public static class SourceTree
                         && string.Equals(Path.TrimEndingDirectorySeparator(directory.FullName), Path.TrimEndingDirectorySeparator(absolute), StringComparison.OrdinalIgnoreCase)) continue;
                     current = entry.FullName;
                     CheckLink(entry);
-                    var relative = Path.GetRelativePath(absolute, entry.FullName).Replace('\\', '/');
+                    var relative = Path.GetRelativePath(absolute, entry.FullName);
+                    if (!OperatingSystem.IsWindows() && relative.Contains('\\'))
+                        throw WindowsProjectIdentity.Error("UnsafePath", "A source path contains a literal backslash", relative);
+                    relative = relative.Replace('\\', '/');
                     if (entry is DirectoryInfo child)
                     {
                         budget.Directory(child.FullName, relative);
@@ -102,7 +106,7 @@ public static class SourceTree
     private static void ReadFile(FileInfo file, string relative, Dictionary<string, string> files, TreeBudget budget, CancellationToken cancellation)
     {
         budget.File(file.FullName, relative);
-        using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
+        using var stream = TransactionFiles.OpenRead(file.FullName);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
