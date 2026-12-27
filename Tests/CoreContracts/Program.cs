@@ -54,6 +54,12 @@ if (args.FirstOrDefault() == "--inspect-packwiz-refresh") return PackwizRefreshI
 if (args.Length == 1 && args[0] == "--verify-native-tools") { NativeToolContracts.VerifyAsync(nativeProcessCases: true).GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
 if (args.Length == 1 && args[0] == "--verify-long-processes") { WindowsProcessContracts.VerifyAsync().GetAwaiter().GetResult(); Console.WriteLine("Native long executable/cwd, quoting, environment and concurrent EOF contracts passed"); return 0; }
 if (args.FirstOrDefault() == "--inspect-project-transaction") return ProjectTransactionInspection.Run(args);
+if (args is ["--verify-native-filesystem"])
+{
+    NativeFilesystemContracts.Verify();
+    Console.WriteLine("Native filesystem identity and topology contracts passed");
+    return 0;
+}
 if (args.FirstOrDefault() == "--inspect-content-materialization") return ContentMaterializationInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-content-operation") return ContentOperationInspection.Run(args);
 if (args.Length == 2 && args[0] == "--verify-content-operations") { ContentOperationContracts.VerifyAsync(args[1]).GetAwaiter().GetResult(); Console.WriteLine("Native complete content operation contracts passed"); return 0; }

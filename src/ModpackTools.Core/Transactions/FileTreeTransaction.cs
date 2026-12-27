@@ -28,7 +28,7 @@ public static partial class FileTreeTransaction
             using var identity = WindowsProjectIdentity.Open(originalRoot);
             var root = identity.Value.CanonicalRoot;
             var state = CanonicalFutureDirectory(stateDirectory);
-            if (StringComparer.OrdinalIgnoreCase.Equals(state, root) || TransactionFiles.IsBelow(state, root))
+            if (string.Equals(state, root, TransactionFiles.PathComparison) || TransactionFiles.IsBelow(state, root))
                 throw WindowsProjectIdentity.Error("UnsafeStateDirectory", "Transaction state must be outside the protected project", state);
             await using var lease = await NamedProjectLease.AcquireAsync(identity.Value.FileIdentity).ConfigureAwait(false);
             var home = Path.Combine(state, "native-transactions", "v1", identity.Value.FileIdentity);
@@ -48,8 +48,9 @@ public static partial class FileTreeTransaction
             if (expected is not null && (expected.Project != identity.Value || !StringComparer.Ordinal.Equals(expected.BeforeFingerprint, fingerprint)))
                 throw WindowsProjectIdentity.Error("PlanChanged", "The protected source differs from the reviewed transaction", root);
             var workspace = Path.Combine(home, Guid.NewGuid().ToString("N"));
-            if (Directory.Exists(workspace) || File.Exists(workspace)) throw WindowsProjectIdentity.Error("WorkspaceCollision", "Transaction workspace already exists", workspace);
-            Directory.CreateDirectory(workspace); var owner = new TransactionOwner(Path.GetFileName(workspace), identity.Value, "preparing");
+            if (!WindowsDirectoryReservation.TryCreate(workspace))
+                throw WindowsProjectIdentity.Error("WorkspaceCollision", "Transaction workspace could not be exclusively reserved", workspace);
+            var owner = new TransactionOwner(Path.GetFileName(workspace), identity.Value, "preparing");
             TransactionJournalStore.WriteOwner(workspace, owner, limits);
             var retainStage = false;
             try
@@ -199,7 +200,8 @@ public static partial class FileTreeTransaction
     }
     internal static string CanonicalFutureDirectory(string path)
     {
-        var absolute = Path.GetFullPath(path); WindowsProjectIdentity.GuardAncestors(absolute); var suffix = new Stack<string>();
+        var absolute = OperatingSystem.IsMacOS() ? PosixFileSystem.NormalizeSystemPath(path) : Path.GetFullPath(path);
+        WindowsProjectIdentity.GuardAncestors(absolute); var suffix = new Stack<string>();
         var current = absolute;
         while (!Directory.Exists(current))
         {
