@@ -296,8 +296,9 @@ if (resourceView.Active[0].Name != "Display" || resourceView.Active[0].Source !=
     resourceView.Active[4].Filename != "" || resourceView.Active[4].Name != "file/" || resourceView.Active[4].Priority != 5 ||
     resourceView.Inactive.Length != 1 || resourceView.Inactive[0] != localResource || resource.Name != "Technical")
     throw new InvalidOperationException("Resource activation order, source, exclusion or immutability failed");
-var rawSnapshot = new RawInventorySnapshot(new ModpackTools.Core.Projects.ProjectContext("fixture", "C:\\fixture", "Name", null,
-    "fixture.mrpack", null, null, null, "index.toml", "C:\\fixture\\index.toml"), editorial,
+var fixtureRoot = Path.Combine(Path.GetTempPath(), "fixture");
+var rawSnapshot = new RawInventorySnapshot(new ModpackTools.Core.Projects.ProjectContext("fixture", fixtureRoot, "Name", null,
+    "fixture.mrpack", null, null, null, "index.toml", Path.Combine(fixtureRoot, "index.toml")), editorial,
     classified.Where(item => item.Kind == ContentKind.Mod).ToImmutableArray(), physicalResources, resourceView, [shader], []);
 var selection = InventorySelector.Select(rawSnapshot, new(Category: "qol", Side: "client", Match: "Override modrinth:"));
 if (selection.TotalMatches != 2 || !selection.IncludedTypes.SequenceEqual([ContentKind.Mod]) ||

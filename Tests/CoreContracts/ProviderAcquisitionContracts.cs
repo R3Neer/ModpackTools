@@ -52,8 +52,29 @@ internal static class ProviderAcquisitionContracts
                 if (!(await client.GetVersionsAsync([])).IsEmpty || client.Statistics.Requests != 1) throw new InvalidOperationException("Empty batch performed HTTP.");
             }
             original = File.ReadAllBytes(path);
-            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            if (OperatingSystem.IsWindows())
+            {
+                using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
                 await Failure("Metadata.ProviderCacheWriteFailed", "{\"id\":\"v1\"}", null);
+            }
+            else
+            {
+                var previous = path + ".preserved";
+                File.Move(path, previous);
+                Directory.CreateDirectory(path);
+                try
+                {
+                    await Failure("Metadata.ProviderCacheWriteFailed", "{\"id\":\"v1\"}", null);
+                    if (!Directory.Exists(path) || !File.ReadAllBytes(previous).SequenceEqual(original) ||
+                        Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any())
+                        throw new InvalidOperationException("Failed provider publication changed existing contents or leaked a temporary.");
+                }
+                finally
+                {
+                    Directory.Delete(path);
+                    File.Move(previous, path);
+                }
+            }
             if (!File.ReadAllBytes(path).SequenceEqual(original)) throw new InvalidOperationException("Failed replacement changed locked cache.");
             var slow = new Handler(async (_, token) => { await Task.Delay(1000, token); return Response("{\"id\":\"v1\"}"); });
             await using (var client = new ModrinthVersionClient(root, now, new(TimeoutMilliseconds: 10), handler: slow))
