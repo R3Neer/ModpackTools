@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using ModpackTools.Core;
 using ModpackTools.Core.Processes;
 using ModpackTools.Core.Transactions;
@@ -55,38 +56,141 @@ internal static class NativeToolContracts
             // The remaining checks require the frozen Native host's private child
             // entry point; managed build execution is supplementary only.
             if (!nativeProcessCases) return;
+            await VerifyOwnedProcessesAsync();
             var executable = Environment.ProcessPath!;
-            var result = await NativeTool.RunAsync(executable, ["--tool-fixture", "both-ok"], root, executable);
-            Assert(result.ExitCode == 0 && result.Stdout == "fixture stdout\r\n" && result.Stderr == "fixture stderr\r\n", "separate stdout/stderr capture");
-            await Fails("both-fail", "ModpackTools.Build.ProcessFailed");
-            await Fails("flood", "ModpackTools.Build.ProcessOutputLimit", new(MaximumOutputBytes: 16));
-            await Fails("spawn-and-hang", "ModpackTools.Build.ProcessTimeout", new(TimeoutMilliseconds: 1000));
-            AssertStopped();
-            File.Delete(Path.Combine(root, "fixture-writer.pid"));
-            using var cancel = new CancellationTokenSource(1000);
-            await Fails("spawn-and-hang", "ModpackTools.Core.OperationCancelled", cancellation: cancel.Token);
-            AssertStopped();
             File.WriteAllText(Path.Combine(root, "pack.toml"), "name=\"fixture\"\n[index]\nfile=\"missing.toml\"\n");
             try { _ = await PackwizRefresh.RefreshAsync(project, new(true, executable, "fixture", null), executable); throw new Exception("Exit-zero invalid refresh accepted."); }
             catch (DomainException error) when (error.Id == "ModpackTools.Build.InvalidRefresh") { }
-
-            async Task Fails(string mode, string id, NativeToolLimits? limits = null, CancellationToken cancellation = default)
-            {
-                try { _ = await NativeTool.RunAsync(executable, ["--tool-fixture", mode], root, executable, limits, cancellation); throw new Exception("Tool failure accepted: " + mode); }
-                catch (DomainException error) when (error.Id == id) { }
-            }
-            void AssertStopped()
-            {
-                foreach (var name in new[] { "fixture-parent.pid", "fixture-writer.pid" })
-                {
-                    var path = Path.Combine(root, name); Assert(File.Exists(path), "owned fixture actually started");
-                    var pid = int.Parse(File.ReadAllText(path), System.Globalization.CultureInfo.InvariantCulture);
-                    try { using var process = Process.GetProcessById(pid); Assert(process.HasExited, "owned fixture process exited"); }
-                    catch (ArgumentException) { }
-                }
-            }
         }
         finally { Directory.Delete(directory, true); }
     }
+
+    internal static async Task VerifyOwnedProcessesAsync()
+    {
+        var executable = Environment.ProcessPath!;
+        var root = Path.Combine(Path.GetTempPath(), "ModpackTools child processes " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var result = await Run("both-ok", root);
+            Assert(result.ExitCode == 0 && result.Stdout == "fixture stdout" + Environment.NewLine
+                && result.Stderr == "fixture stderr" + Environment.NewLine, "separate stdout/stderr capture");
+            await Fails(Run("both-fail", root), "ModpackTools.Build.ProcessFailed");
+            await Fails(Run("flood", root, new(MaximumOutputBytes: 16)), "ModpackTools.Build.ProcessOutputLimit");
+            await Fails(Run("split-quota", root, new(MaximumOutputBytes: 12)), "ModpackTools.Build.ProcessOutputLimit");
+            result = await Run("split-quota", root, new(MaximumOutputBytes: 16));
+            Assert(result.Stdout == "12345678" && result.Stderr == "12345678", "combined output accepts the exact quota");
+
+            var cancelled = Directory.CreateDirectory(Path.Combine(root, "cancelled")).FullName;
+            using (var cancellation = new CancellationTokenSource())
+            {
+                var operation = Run("spawn-and-hang", cancelled, cancellation: cancellation.Token);
+                await AwaitFixtureAsync(cancelled);
+                cancellation.Cancel();
+                await Fails(operation, "ModpackTools.Core.OperationCancelled");
+            }
+            await AssertStoppedAsync(cancelled);
+
+            var timeout = Directory.CreateDirectory(Path.Combine(root, "deadline")).FullName;
+            var timeoutFixture = OperatingSystem.IsWindows() ? "spawn-and-hang" : "spawn-and-exit";
+            await Fails(Run(timeoutFixture, timeout, new(TimeoutMilliseconds: 3000)), "ModpackTools.Build.ProcessTimeout");
+            await AssertStoppedAsync(timeout);
+
+            var successful = Directory.CreateDirectory(Path.Combine(root, "successful")).FullName;
+            result = await Run("spawn-without-inheriting-pipes", successful);
+            Assert(result.ExitCode == 0, "short-lived tool completes with a descendant that closed the protocol pipes");
+            await AssertStoppedAsync(successful);
+
+            if (!OperatingSystem.IsWindows())
+            {
+                await VerifyAbruptDeathAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost caller")).FullName, killHelper: false);
+                await VerifyAbruptDeathAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost helper")).FullName, killHelper: true);
+            }
+        }
+        finally { Directory.Delete(root, true); }
+
+        Task<NativeToolResult> Run(string mode, string directory, NativeToolLimits? limits = null, CancellationToken cancellation = default) =>
+            NativeTool.RunAsync(executable, ["--tool-fixture", mode], directory, executable, limits, cancellation);
+    }
+
+    private static async Task VerifyAbruptDeathAsync(string executable, string directory, bool killHelper)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, WorkingDirectory = directory, RedirectStandardError = true,
+            ArgumentList = { "--tool-fixture", "owned-process-driver" }
+        };
+        using var caller = Process.Start(start) ?? throw new Exception("Native process driver did not start");
+        var stderr = caller.StandardError.ReadToEndAsync();
+        try
+        {
+            await AwaitFixtureAsync(directory);
+            if (killHelper)
+            {
+                using var helper = Process.GetProcessById(ReadPid(directory, "fixture-helper.pid"));
+                Assert(helper.Id != caller.Id, "worker is an independent process");
+                helper.Kill(entireProcessTree: false);
+            }
+            else caller.Kill(entireProcessTree: false);
+
+            await caller.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            await AssertStoppedAsync(directory);
+            if (killHelper)
+                Assert(caller.ExitCode == 1 && (await stderr.WaitAsync(TimeSpan.FromSeconds(15))).Trim() == "ModpackTools.Build.InvalidHelperResult",
+                    "early helper death reports failure after confirming the group stopped");
+        }
+        finally
+        {
+            if (!caller.HasExited) caller.Kill(entireProcessTree: false);
+        }
+    }
+
+    private static async Task Fails(Task<NativeToolResult> operation, string id)
+    {
+        try { _ = await operation.WaitAsync(TimeSpan.FromSeconds(20)); throw new Exception("Tool failure accepted: " + id); }
+        catch (DomainException error) when (error.Id == id) { }
+    }
+
+    private static Task AwaitFixtureAsync(string directory) => WaitAsync(() =>
+        FixturePids.All(name => ReadPid(directory, name) > 1), "tool, child and grandchild started");
+
+    private static async Task AssertStoppedAsync(string directory)
+    {
+        await AwaitFixtureAsync(directory);
+        var pids = FixturePids.Select(name => ReadPid(directory, name)).ToArray();
+        await WaitAsync(() => pids.All(Stopped), "tool, child and grandchild exited");
+    }
+
+    private static string[] FixturePids => ["fixture-parent.pid", "fixture-intermediate.pid", "fixture-writer.pid"];
+
+    private static int ReadPid(string directory, string name)
+    {
+        try { return int.TryParse(File.ReadAllText(Path.Combine(directory, name)), CultureInfo.InvariantCulture, out int pid) ? pid : 0; }
+        catch (FileNotFoundException) { return 0; }
+    }
+
+    private static bool Stopped(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            if (process.HasExited) return true;
+            if (!OperatingSystem.IsLinux()) return false;
+            var stat = File.ReadAllText($"/proc/{pid}/stat");
+            return stat[stat.LastIndexOf(')') + 2] is 'Z' or 'X';
+        }
+        catch (Exception error) when (error is ArgumentException or FileNotFoundException or DirectoryNotFoundException) { return true; }
+    }
+
+    private static async Task WaitAsync(Func<bool> ready, string condition)
+    {
+        using var deadline = new CancellationTokenSource(10000);
+        while (!ready())
+        {
+            Assert(!deadline.IsCancellationRequested, condition);
+            await Task.Delay(20);
+        }
+    }
+
     private static void Assert(bool value, string label) { if (!value) throw new Exception("Native tool contract: " + label); }
 }

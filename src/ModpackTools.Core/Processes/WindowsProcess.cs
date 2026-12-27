@@ -17,6 +17,7 @@ public sealed partial class WindowsProcess : IDisposable
     private StreamReader? output, error;
     private WindowsProjectIdentity? workingDirectory;
     public ProcessStartInfo StartInfo { get; init; } = new();
+    internal int Id => Required.Id;
     public SafeProcessHandle SafeHandle => Required.SafeHandle;
     public int ExitCode => Required.ExitCode;
     public bool HasExited => Required.HasExited;
@@ -26,6 +27,15 @@ public sealed partial class WindowsProcess : IDisposable
     private Process Required => process ?? throw new InvalidOperationException("Process has not started");
     public Task WaitForExitAsync(CancellationToken cancellation = default) => Required.WaitForExitAsync(cancellation);
     public void Kill(bool entireProcessTree) => Required.Kill(entireProcessTree);
+
+    internal void CloseInputLease()
+    {
+        // The private protocol writes binary frames directly to this stream.
+        // Release the pipe without flushing the unused text encoder.
+        var stream = input?.BaseStream;
+        input = null;
+        stream?.Dispose();
+    }
 
     public static WindowsProcess StartNew(ProcessStartInfo start)
     {
