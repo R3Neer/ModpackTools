@@ -206,8 +206,7 @@ internal static class TransactionFiles
         }
     }
 
-    internal static StringComparison PathComparison =>
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    internal static StringComparison PathComparison => HostPlatform.PathComparison;
 
     public static bool IsBelow(string path, string root)
     {

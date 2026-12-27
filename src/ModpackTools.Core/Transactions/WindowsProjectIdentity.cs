@@ -45,6 +45,29 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
         catch { handle.Dispose(); throw; }
     }
 
+    // Callers canonicalize the nearest existing ancestor before checking a future directory.
+    // On POSIX a mount alias can name the protected tree under a different parent.
+    internal bool ContainsDirectory(string path)
+    {
+        if (string.Equals(path, Value.CanonicalRoot, HostPlatform.PathComparison)
+            || TransactionFiles.IsBelow(path, Value.CanonicalRoot))
+            return true;
+        if (OperatingSystem.IsWindows()) return false;
+        for (string? ancestor = path; ancestor is not null; ancestor = Path.GetDirectoryName(ancestor))
+            if (Directory.Exists(ancestor) && Inspect(ancestor).FileIdentity == Value.FileIdentity)
+                return true;
+        return false;
+    }
+
+    internal bool OverlapsDirectory(string path)
+    {
+        if (ContainsDirectory(path) || TransactionFiles.IsBelow(Value.CanonicalRoot, path))
+            return true;
+        if (OperatingSystem.IsWindows() || !Directory.Exists(path)) return false;
+        using var other = Open(path);
+        return other.ContainsDirectory(Value.CanonicalRoot);
+    }
+
     public void AssertCurrent()
     {
         using var current = Open(Value.CanonicalRoot);

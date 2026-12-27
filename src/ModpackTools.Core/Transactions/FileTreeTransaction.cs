@@ -28,7 +28,7 @@ public static partial class FileTreeTransaction
             using var identity = WindowsProjectIdentity.Open(originalRoot);
             var root = identity.Value.CanonicalRoot;
             var state = CanonicalFutureDirectory(stateDirectory);
-            if (StateOverlapsProject(state, identity))
+            if (identity.ContainsDirectory(state))
                 throw WindowsProjectIdentity.Error("UnsafeStateDirectory", "Transaction state must be outside the protected project", state);
             await using var lease = await NamedProjectLease.AcquireAsync(identity.Value.FileIdentity, identity).ConfigureAwait(false);
             var home = Path.Combine(state, "native-transactions", "v1", identity.Value.FileIdentity);
@@ -214,20 +214,6 @@ public static partial class FileTreeTransaction
         foreach (var part in suffix) result = Path.Combine(result, part); return result;
     }
 
-    private static bool StateOverlapsProject(string state, WindowsProjectIdentity project)
-    {
-        var root = project.Value.CanonicalRoot;
-        if (string.Equals(state, root, TransactionFiles.PathComparison) || TransactionFiles.IsBelow(state, root))
-            return true;
-        if (OperatingSystem.IsWindows()) return false;
-
-        // A differently spelled directory or mount alias can still name
-        // the protected tree. Compare existing ancestors by opened identity.
-        for (string? path = state; path is not null; path = Path.GetDirectoryName(path))
-            if (Directory.Exists(path) && WindowsProjectIdentity.Inspect(path).FileIdentity == project.Value.FileIdentity)
-                return true;
-        return false;
-    }
     private static FileStream OpenLegacyLock(string path)
     {
         TransactionFiles.EnsureDirectory(Path.GetDirectoryName(path)!);

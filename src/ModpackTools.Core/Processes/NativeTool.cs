@@ -126,7 +126,7 @@ public static partial class NativeTool
             throw Error("InvalidArguments", "Tool arguments exceed their supported quota");
     }
 
-    private static bool IsExecutablePath(string path) => Path.IsPathFullyQualified(path) && File.Exists(path)
+    private static bool IsExecutablePath(string path) => Path.IsPathFullyQualified(path) && HostPlatform.IsExecutable(path)
         && (!OperatingSystem.IsWindows() || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
 
     private static void CheckResult(NativeToolResult result, string executable)

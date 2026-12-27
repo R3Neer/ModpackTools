@@ -200,7 +200,7 @@ internal static partial class PosixFileSystem
         var target = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
         var absolute = NormalizeSystemPath(target);
         using var parent = OpenParent(absolute);
-        return ReadEntry(parent, Path.GetFileName(absolute), absolute) is { IsRegular: true } && Access(absolute, 1) == 0;
+        return ReadEntry(parent, Path.GetFileName(absolute), absolute) is { IsRegular: true } && HostPlatform.IsExecutable(absolute);
     }
 
     internal static IDisposable AcquireLease(string key, WindowsProjectIdentity? owner)
@@ -571,8 +571,6 @@ internal static partial class PosixFileSystem
     private static partial int CloseDirectoryStream(nint stream);
     [LibraryImport("libc", EntryPoint = "fchmod", SetLastError = true)]
     private static partial int FChmod(int descriptor, uint mode);
-    [LibraryImport("libc", EntryPoint = "access", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int Access(string path, int mode);
     [LibraryImport("libc", EntryPoint = "geteuid")]
     private static partial uint GetEffectiveUserId();
     [LibraryImport("libc", EntryPoint = "flock", SetLastError = true)]

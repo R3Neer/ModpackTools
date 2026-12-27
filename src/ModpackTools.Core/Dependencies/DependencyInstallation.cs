@@ -32,12 +32,12 @@ public static class DependencyInstaller
         var sourceDirectory = sourceIdentity.Value.CanonicalRoot;
         targetDirectory = FileTreeTransaction.CanonicalFutureDirectory(targetDirectory);
         stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-        if (StringComparer.OrdinalIgnoreCase.Equals(targetDirectory, sourceDirectory) || TransactionFiles.IsBelow(sourceDirectory, targetDirectory) || TransactionFiles.IsBelow(targetDirectory, sourceDirectory))
+        if (sourceIdentity.OverlapsDirectory(targetDirectory))
             throw Error("UnsafeDestination", "Prepared and installed dependency trees must be separate", targetDirectory);
-        if (StringComparer.OrdinalIgnoreCase.Equals(stateDirectory, sourceDirectory) || TransactionFiles.IsBelow(stateDirectory, sourceDirectory) || TransactionFiles.IsBelow(sourceDirectory, stateDirectory))
+        if (sourceIdentity.OverlapsDirectory(stateDirectory))
             throw Error("UnsafeDestination", "Prepared dependency and recovery state trees must be separate", stateDirectory);
         Verify(sourceDirectory, cancellation);
-        WindowsProjectIdentity.GuardAncestors(targetDirectory); Directory.CreateDirectory(targetDirectory); WindowsProjectIdentity.GuardAncestors(targetDirectory);
+        TransactionFiles.EnsureDirectory(targetDirectory);
         var tree = new SourceTreeReadLimits(MaximumFiles: 256, MaximumDirectories: 64, MaximumBytes: 512 * 1024 * 1024, MaximumPathCharacters: 64 * 1024);
         var result = await FileTreeTransaction.ExecuteAsync(targetDirectory, stateDirectory, Prepare, VerifyStage,
             limits: new(Tree: tree, RecoveryTree: tree), cancellation: cancellation, observer: observer).ConfigureAwait(false);
