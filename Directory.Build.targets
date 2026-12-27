@@ -1,0 +1,30 @@
+<Project>
+  <PropertyGroup>
+    <ModpackToolsPosixSource>$(MSBuildThisFileDirectory)src/ModpackTools.Core/Transactions/posix-create.c</ModpackToolsPosixSource>
+    <ModpackToolsPosixSharedExtension Condition="$([MSBuild]::IsOSPlatform('OSX'))">dylib</ModpackToolsPosixSharedExtension>
+    <ModpackToolsPosixSharedExtension Condition="$([MSBuild]::IsOSPlatform('Linux'))">so</ModpackToolsPosixSharedExtension>
+    <ModpackToolsPosixSharedFlag Condition="$([MSBuild]::IsOSPlatform('OSX'))">-dynamiclib</ModpackToolsPosixSharedFlag>
+    <ModpackToolsPosixSharedFlag Condition="$([MSBuild]::IsOSPlatform('Linux'))">-shared</ModpackToolsPosixSharedFlag>
+  </PropertyGroup>
+  <Target Name="PrepareModpackToolsPosix" BeforeTargets="SetupOSSpecificProps;WriteIlcRspFileForCompilation"
+          Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'osx-arm64')">
+    <PropertyGroup>
+      <ModpackToolsPosixObject>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'modpacktools-posix.o'))</ModpackToolsPosixObject>
+    </PropertyGroup>
+    <ItemGroup>
+      <DirectPInvoke Include="ModpackTools.Posix" />
+      <NativeLibrary Include="&quot;$(ModpackToolsPosixObject)&quot;" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CompileModpackToolsPosix" BeforeTargets="LinkNative" DependsOnTargets="PrepareModpackToolsPosix"
+          Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'osx-arm64')"
+          Inputs="$(ModpackToolsPosixSource)" Outputs="$(ModpackToolsPosixObject)">
+    <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC -c &quot;$(ModpackToolsPosixSource)&quot; -o &quot;$(ModpackToolsPosixObject)&quot;" />
+  </Target>
+  <Target Name="BuildModpackToolsPosixForManagedRun" AfterTargets="Build"
+          Condition="'$(ModpackToolsPosixSharedExtension)' != '' and ('$(MSBuildProjectName)' == 'ModpackTools.Cli' or '$(MSBuildProjectName)' == 'ModpackTools.Launcher' or '$(MSBuildProjectName)' == 'ModpackTools.Setup' or '$(MSBuildProjectName)' == 'CoreContracts')"
+          Inputs="$(ModpackToolsPosixSource)" Outputs="$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)">
+    <!-- Kept beside the managed apphost for dotnet run; Native AOT links its own object. -->
+    <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC $(ModpackToolsPosixSharedFlag) &quot;$(ModpackToolsPosixSource)&quot; -o &quot;$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)&quot;" />
+  </Target>
+</Project>

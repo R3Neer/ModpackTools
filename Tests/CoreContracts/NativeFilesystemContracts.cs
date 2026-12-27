@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ModpackTools.Core;
+using ModpackTools.Core.Data;
 using ModpackTools.Core.Source;
 using ModpackTools.Core.Transactions;
 
@@ -30,7 +31,7 @@ internal static class NativeFilesystemContracts
             Reject(() => FileTreeTransaction.InspectIdentity(alias), "Transaction.LinkedPath");
             Directory.Delete(alias);
 
-            var fifo = Path.Combine(path, "fifo");
+            var fifo = Path.Combine(path, "config.psd1");
             var start = new ProcessStartInfo("/usr/bin/mkfifo") { UseShellExecute = false, ArgumentList = { fifo } };
             using (var fixture = Process.Start(start) ?? throw new Exception("Could not start the FIFO fixture"))
             {
@@ -38,6 +39,7 @@ internal static class NativeFilesystemContracts
                 Assert(fixture.ExitCode == 0, "FIFO fixture was created");
             }
             Reject(() => SourceTree.Read(path), "Transaction.UnsupportedTopology");
+            Reject(() => ConfigurationReader.ReadRoot(path), "Transaction.UnsupportedTopology");
             File.Delete(fifo);
 
             File.WriteAllText(Path.Combine(path, @"literal\separator"), "");

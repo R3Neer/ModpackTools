@@ -13,7 +13,9 @@ internal static class ProjectTransactionContracts
         try
         {
             File.WriteAllText(Path.Combine(root, "edit.txt"), "original"); File.WriteAllText(Path.Combine(root, "remove.txt"), "removed");
-            File.WriteAllText(Path.Combine(root, "edit.txt") + ":fixture-data", "owned alternate stream");
+            if (OperatingSystem.IsWindows())
+                File.WriteAllText(Path.Combine(root, "edit.txt") + ":fixture-data", "owned alternate stream");
+            else File.SetUnixFileMode(Path.Combine(root, "edit.txt"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var original = SourceTree.Read(root); var phases = new List<TransactionPhase>();
             var preview = await ProjectTransaction.ExecuteAsync(project, state, Prepare, dryRun: true, observer: Observe);
             Assert(!preview.Applied && preview.Changes.Length == 3 && Same(original), "dry-run source unchanged and full write set");
@@ -21,7 +23,7 @@ internal static class ProjectTransactionContracts
             Assert(applied.Applied && File.ReadAllText(Path.Combine(root, "edit.txt")) == "updated" && !File.Exists(Path.Combine(root, "remove.txt")), "complete add/edit/delete");
             Assert(phases.IndexOf(TransactionPhase.JournalWritten) < phases.IndexOf(TransactionPhase.FileCommitted), "journal before first publication");
             Assert(applied.Result == "owned result" && applied.Diagnostics.IsEmpty, "owned callback result and cleanup");
-            Assert(File.ReadAllText(Path.Combine(root, "edit.txt") + ":fixture-data") == "owned alternate stream", "alternate stream preserved across staging and commit");
+            AssertFileMetadata(root);
             var noOp = await ProjectTransaction.ExecuteAsync(project, state, (stage, token) => Task.FromResult(stage.Name));
             Assert(!noOp.Applied && noOp.Result == project.Name, "context overrides preserved without descriptor reread");
             var stable = SourceTree.Read(root);
@@ -48,7 +50,7 @@ internal static class ProjectTransactionContracts
             }
             catch (DomainException error) when (error.Id == "ModpackTools.Transaction.IoFailed") { }
             Assert(faulted && Same(stable), "partial commit rollback restores complete source");
-            Assert(File.ReadAllText(Path.Combine(root, "edit.txt") + ":fixture-data") == "owned alternate stream", "alternate stream preserved across rollback");
+            AssertFileMetadata(root);
             await ProjectTransaction.ExecuteAsync(project, state, (stage, token) => Task.FromResult(0), observer: async value =>
             {
                 if (value.Phase != TransactionPhase.LeaseAcquired) return;
@@ -96,7 +98,7 @@ internal static class ProjectTransactionContracts
             Task<string> Prepare(ProjectContext stage, CancellationToken token)
             {
                 Assert(stage.Name == project.Name && stage.Minecraft == project.Minecraft, "callback context values retained");
-                Assert(File.ReadAllText(Path.Combine(stage.Root, "edit.txt") + ":fixture-data") == "owned alternate stream", "alternate stream present in stage before preparation");
+                AssertFileMetadata(stage.Root);
                 // Preserve the existing file's streams while changing its primary data.
                 // WriteAllText recreates the file on Windows and drops its other streams.
                 using (var output = new FileStream(Path.Combine(stage.Root, "edit.txt"), FileMode.Open, FileAccess.Write, FileShare.None))
@@ -110,6 +112,14 @@ internal static class ProjectTransactionContracts
             }
             ValueTask Observe(TransactionEvent value) { phases.Add(value.Phase); return ValueTask.CompletedTask; }
             bool Same(SourceTreeSnapshot expected) => SourceFingerprint.All(expected) == SourceFingerprint.All(SourceTree.Read(root));
+            static void AssertFileMetadata(string folder)
+            {
+                var file = Path.Combine(folder, "edit.txt");
+                if (OperatingSystem.IsWindows())
+                    Assert(File.ReadAllText(file + ":fixture-data") == "owned alternate stream", "alternate stream preserved");
+                else Assert(File.GetUnixFileMode(file) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute),
+                    "Unix execute and access permissions preserved");
+            }
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }

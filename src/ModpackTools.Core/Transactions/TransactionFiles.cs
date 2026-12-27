@@ -26,6 +26,18 @@ internal static class TransactionFiles
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
     }
 
+    internal static void EnsureDirectory(string path)
+    {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            using var directory = PosixFileSystem.OpenDirectory(path, create: true);
+            return;
+        }
+        WindowsProjectIdentity.GuardAncestors(path);
+        Directory.CreateDirectory(path);
+        WindowsProjectIdentity.GuardAncestors(path);
+    }
+
     public static string? Hash(string path, long maximumBytes, CancellationToken cancellation = default)
     {
         WindowsProjectIdentity.GuardAncestors(path);
@@ -34,6 +46,11 @@ internal static class TransactionFiles
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
         if ((attributes & FileAttributes.Directory) != 0) throw WindowsProjectIdentity.Error("UnsupportedTopology", "A transaction file path is occupied by a directory", path);
         using var file = OpenRead(path);
+        return ReadHash(file, path, maximumBytes, cancellation);
+    }
+
+    private static string ReadHash(Stream file, string path, long maximumBytes, CancellationToken cancellation)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(65536); long bytes = 0;
         try
@@ -50,8 +67,15 @@ internal static class TransactionFiles
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    public static void CopyVerified(string source, string destination, string expectedHash, long maximumBytes, CancellationToken cancellation, string? publicationTemporary = null)
+    public static void CopyVerified(string source, string destination, string expectedHash, long maximumBytes,
+        CancellationToken cancellation, string? publicationTemporary = null, WindowsProjectIdentity? destinationOwner = null,
+        bool durable = false, string? destinationHash = null)
     {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            CopyVerifiedPosix(source, destination, expectedHash, maximumBytes, cancellation, publicationTemporary, destinationOwner, durable, destinationHash);
+            return;
+        }
         WindowsProjectIdentity.GuardAncestors(source); WindowsProjectIdentity.GuardAncestors(destination);
         var parent = Path.GetDirectoryName(destination)!; Directory.CreateDirectory(parent); WindowsProjectIdentity.GuardAncestors(parent);
         var temporary = publicationTemporary ?? Path.Combine(parent, ".modpacktools-" + Guid.NewGuid().ToString("N") + ".tmp");
@@ -73,11 +97,97 @@ internal static class TransactionFiles
                     throw WindowsProjectIdentity.Error("ConcurrentChange", "Copy source differs from its protected hash", source);
             }
             cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(destination);
-            File.Move(temporary, destination, overwrite: true); owned = false;
+            if (destinationOwner is not null)
+            {
+                destinationOwner.AssertCurrent();
+                if (Hash(destination, maximumBytes, cancellation) != destinationHash) throw DestinationChanged(destination);
+            }
+            File.Move(temporary, destination, overwrite: destinationOwner is null || destinationHash is not null);
+            owned = false;
         }
         finally
         {
             if (owned) DeleteOwnedFile(temporary);
+        }
+    }
+
+    private static void CopyVerifiedPosix(string source, string destination, string expectedHash, long maximumBytes,
+        CancellationToken cancellation, string? publicationTemporary, WindowsProjectIdentity? destinationOwner, bool durable,
+        string? destinationHash)
+    {
+        destinationOwner?.AssertCurrent();
+        var parentPath = Path.GetDirectoryName(destination)!;
+        var temporary = publicationTemporary ?? Path.Combine(parentPath, ".modpacktools-" + Guid.NewGuid().ToString("N") + ".tmp");
+        if (!string.Equals(Path.GetDirectoryName(temporary), parentPath, PathComparison))
+            throw WindowsProjectIdentity.Error("UnsafePath", "Publication temporary is not adjacent to its destination", temporary);
+
+        using var parent = destinationOwner is null ? PosixFileSystem.OpenParent(destination, create: true)
+            : PosixFileSystem.OpenOwnedParent(destinationOwner, destination, create: true);
+        using var input = OpenRead(source);
+        cancellation.ThrowIfCancellationRequested();
+        if (input.Length > maximumBytes) throw Limit(source);
+
+        var leaf = Path.GetFileName(temporary);
+        bool owned = false;
+        Exception? failure = null;
+        try
+        {
+            PosixFileSystem.EntryStatus temporaryIdentity;
+            using (var output = PosixFileSystem.CreateExclusive(parent, leaf, temporary))
+            {
+                owned = true;
+                var buffer = ArrayPool<byte>.Shared.Rent(65536);
+                try
+                {
+                    long bytes = 0;
+                    int count;
+                    while ((count = input.Read(buffer, 0, 65536)) != 0)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (count > maximumBytes - bytes) throw Limit(source);
+                        bytes += count;
+                        output.Write(buffer, 0, count);
+                    }
+                }
+                finally { ArrayPool<byte>.Shared.Return(buffer); }
+
+                PosixFileSystem.CopyMode(input.SafeFileHandle, output.SafeFileHandle, temporary);
+                // Disposable staging copies need no disk sync. Recovery backups
+                // and protected writes do, before their journal advances.
+                output.Flush(flushToDisk: durable || destinationOwner is not null);
+                output.Position = 0;
+                if (!StringComparer.Ordinal.Equals(ReadHash(output, temporary, maximumBytes, cancellation), expectedHash))
+                    throw WindowsProjectIdentity.Error("ConcurrentChange", "Copy source differs from its protected hash", source);
+                temporaryIdentity = PosixFileSystem.StatusOf(output.SafeFileHandle, temporary);
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            var destinationLeaf = Path.GetFileName(destination);
+            if (destinationOwner is not null)
+            {
+                destinationOwner.AssertCurrent();
+                string? currentHash = null;
+                if (PosixFileSystem.ReadEntry(parent, destinationLeaf, destination) is not null)
+                {
+                    if (destinationHash is null) throw DestinationChanged(destination);
+                    using var current = PosixFileSystem.OpenRead(parent, destinationLeaf, destination);
+                    currentHash = ReadHash(current, destination, maximumBytes, cancellation);
+                }
+                if (currentHash != destinationHash) throw DestinationChanged(destination);
+            }
+            PosixFileSystem.Publish(parent, leaf, destinationLeaf, destination,
+                overwrite: destinationOwner is null || destinationHash is not null, temporaryIdentity);
+            owned = false;
+        }
+        catch (Exception error) { failure = error; throw; }
+        finally
+        {
+            if (owned)
+            {
+                try { PosixFileSystem.DeleteFile(parent, leaf, temporary); }
+                catch (Exception error) when (failure is not null && error is (IOException or UnauthorizedAccessException or DomainException))
+                { failure.Data["Transaction.TemporaryCleanupFailure"] = temporary + ": " + error.Message; }
+            }
         }
     }
 
@@ -104,6 +214,11 @@ internal static class TransactionFiles
     public static void DeleteOwnedTree(string home, string workspace, int maximumEntries)
     {
         if (!IsBelow(workspace, home)) throw WindowsProjectIdentity.Error("UnsafePath", "Workspace is outside the transaction home", workspace);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            PosixFileSystem.DeleteOwnedTree(workspace, maximumEntries);
+            return;
+        }
         WindowsProjectIdentity.GuardAncestors(workspace);
         var stack = new Stack<(string Path, bool Visited)>(); stack.Push((workspace, false)); var entries = 0;
         while (stack.TryPop(out var current))
@@ -121,12 +236,20 @@ internal static class TransactionFiles
             }
         }
     }
-    internal static void DeleteOwnedFile(string path)
+    internal static void DeleteOwnedFile(string path, WindowsProjectIdentity? owner = null)
     {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            using var parent = owner is null ? PosixFileSystem.OpenParent(path) : PosixFileSystem.OpenOwnedParent(owner, path);
+            PosixFileSystem.DeleteFile(parent, Path.GetFileName(path), path);
+            return;
+        }
         if (!File.Exists(path)) return;
         var attributes = File.GetAttributes(path);
         if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
         File.Delete(path);
     }
     private static DomainException Limit(string path) => new("Transaction.ResourceLimit", "Transaction file IO exceeds its resource quota", "use explicit bounded transaction quotas", "LimitsExceeded", path);
+    private static DomainException DestinationChanged(string path) =>
+        WindowsProjectIdentity.Error("ConcurrentChange", "A destination changed before publication", path);
 }

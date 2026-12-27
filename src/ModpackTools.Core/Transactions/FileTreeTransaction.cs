@@ -28,14 +28,13 @@ public static partial class FileTreeTransaction
             using var identity = WindowsProjectIdentity.Open(originalRoot);
             var root = identity.Value.CanonicalRoot;
             var state = CanonicalFutureDirectory(stateDirectory);
-            if (string.Equals(state, root, TransactionFiles.PathComparison) || TransactionFiles.IsBelow(state, root))
+            if (StateOverlapsProject(state, identity))
                 throw WindowsProjectIdentity.Error("UnsafeStateDirectory", "Transaction state must be outside the protected project", state);
-            await using var lease = await NamedProjectLease.AcquireAsync(identity.Value.FileIdentity).ConfigureAwait(false);
+            await using var lease = await NamedProjectLease.AcquireAsync(identity.Value.FileIdentity, identity).ConfigureAwait(false);
             var home = Path.Combine(state, "native-transactions", "v1", identity.Value.FileIdentity);
-            WindowsProjectIdentity.GuardAncestors(home); Directory.CreateDirectory(home); WindowsProjectIdentity.GuardAncestors(home);
-            var legacyHome = Path.Combine(state, "transactions", TextHash.Compute(root.ToLowerInvariant()));
-            WindowsProjectIdentity.GuardAncestors(legacyHome); Directory.CreateDirectory(legacyHome); WindowsProjectIdentity.GuardAncestors(legacyHome);
-            using var legacyLock = OpenLegacyLock(Path.Combine(legacyHome, "lock"));
+            TransactionFiles.EnsureDirectory(home);
+            using var legacyLock = OperatingSystem.IsWindows() ? OpenLegacyLock(
+                Path.Combine(state, "transactions", TextHash.Compute(root.ToLowerInvariant()), "lock")) : null;
             await Notify(TransactionPhase.LeaseAcquired, home).ConfigureAwait(false);
             // Recovery has its own budget and never uses an already cancelled
             // forward token. Pre-cancellation was checked before acquiring ownership.
@@ -94,7 +93,8 @@ public static partial class FileTreeTransaction
                 {
                     _ = TransactionFiles.Within(root, change.Path); _ = TransactionFiles.Within(stage, change.Path);
                     if (change.Before is null) continue;
-                    TransactionFiles.CopyVerified(TransactionFiles.Within(root, change.Path), TransactionFiles.Within(backupRoot, change.Path), change.Before, treeLimits.MaximumBytes, cancellation);
+                    TransactionFiles.CopyVerified(TransactionFiles.Within(root, change.Path), TransactionFiles.Within(backupRoot, change.Path), change.Before,
+                        treeLimits.MaximumBytes, cancellation, durable: true);
                     await Notify(TransactionPhase.BackupFileCopied, workspace, change.Path, ++completed).ConfigureAwait(false);
                 }
                 ValidateBackups(workspace, changes, treeLimits.MaximumBytes);
@@ -125,8 +125,10 @@ public static partial class FileTreeTransaction
                         if (TransactionFiles.Hash(destination, treeLimits.MaximumBytes, cancellation) != change.Before)
                             throw WindowsProjectIdentity.Error("ConcurrentChange", "A destination changed during commit", change.Path);
                         if (change.After is not null) TransactionFiles.CopyVerified(TransactionFiles.Within(stage, change.Path), destination, change.After, treeLimits.MaximumBytes, cancellation,
-                            TransactionFiles.Within(root, TransactionFiles.PublicationRelative(change.Path, owner.TransactionId, completed, false)));
-                        else File.Delete(destination);
+                            TransactionFiles.Within(root, TransactionFiles.PublicationRelative(change.Path, owner.TransactionId, completed, false)),
+                            identity, destinationHash: change.Before);
+                        else if (OperatingSystem.IsWindows()) File.Delete(destination);
+                        else TransactionFiles.DeleteOwnedFile(destination, identity);
                         await Notify(TransactionPhase.FileCommitted, workspace, change.Path, ++completed).ConfigureAwait(false);
                     }
                     AssertEqual(after, SourceTree.Read(root, treeLimits, cancellation), "Written state differs from the prepared state", "VerificationFailed");
@@ -211,8 +213,24 @@ public static partial class FileTreeTransaction
         using var ancestor = WindowsProjectIdentity.Open(current); var result = ancestor.Value.CanonicalRoot;
         foreach (var part in suffix) result = Path.Combine(result, part); return result;
     }
+
+    private static bool StateOverlapsProject(string state, WindowsProjectIdentity project)
+    {
+        var root = project.Value.CanonicalRoot;
+        if (string.Equals(state, root, TransactionFiles.PathComparison) || TransactionFiles.IsBelow(state, root))
+            return true;
+        if (OperatingSystem.IsWindows()) return false;
+
+        // A differently spelled directory or mount alias can still name
+        // the protected tree. Compare existing ancestors by opened identity.
+        for (string? path = state; path is not null; path = Path.GetDirectoryName(path))
+            if (Directory.Exists(path) && WindowsProjectIdentity.Inspect(path).FileIdentity == project.Value.FileIdentity)
+                return true;
+        return false;
+    }
     private static FileStream OpenLegacyLock(string path)
     {
+        TransactionFiles.EnsureDirectory(Path.GetDirectoryName(path)!);
         WindowsProjectIdentity.GuardAncestors(path);
         try { return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException error) { throw WindowsProjectIdentity.Error("Busy", "Another operation owns this project transaction", path, error.Message); }
