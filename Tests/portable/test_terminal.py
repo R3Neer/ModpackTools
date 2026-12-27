@@ -93,6 +93,10 @@ def verify(exe):
         assert json.loads(result.stdout)["error"]["id"] == "ModpackTools.Configuration.InteractiveRequired"
         result = subprocess.run([exe, "config", "init"], env=env, input=b"yes\n", capture_output=True, timeout=15)
         assert result.returncode == 1 and not result.stderr and not path.exists()
+        for flag in ("--yes", "-y", "--dry-run"):
+            batch = [exe, "--human", "--color=never", "-p", "demo", "content", "remove", "sample", flag]
+            text = interact(batch, env, [], 1)
+            assert "MissingRoot" in text and "Start setup?" not in text and not path.exists(), text
         answers = [("Existing project root", str(root)), ("Packwiz executable", "auto")]
         interact(command, env, [*answers, ("Save these settings", "n")], 1)
         assert not path.exists()
