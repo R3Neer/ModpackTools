@@ -37,6 +37,8 @@ internal static class NativeToolFixture
     {
         var executable = Environment.GetEnvironmentVariable("MODPACKTOOLS_TEST_PACKWIZ_PATH");
         if (string.IsNullOrEmpty(executable) || !File.Exists(executable)) return 9;
+        if (args is ["refresh"] && Environment.GetEnvironmentVariable("MODPACKTOOLS_TEST_REFRESH_LOG") is { Length: > 0 } log)
+            File.AppendAllText(log, "refresh\n");
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.CurrentDirectory };
         foreach (var argument in args) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new IOException("Fixture Packwiz failed to start."); process.WaitForExit(); return process.ExitCode;

@@ -16,3 +16,35 @@ These Linux x64 runs use .NET SDK 11.0.101, the bundled Packwiz archive and a wa
 | Bind add request | 23.140 | 21.095 | 64.395 | 63.792 |
 
 There is no consistent startup penalty large enough to justify indexing this small route table. Linear dispatch avoids a second registry and leaves the editorial help JSON unloaded for ordinary commands. The primary benefit of the change is removing divergent copies of option parsing. Transaction receipts still reserve output capacity before committing when failure to report a mutation could mislead callers.
+
+## Removal preflight
+
+`removal.py` times the full native command in a disposable local Packwiz project.
+The fixture has one removable JAR, 128 configuration files of 4 KiB each and
+the project metadata created by the CLI. Configure the SDK and build the
+native CLI at `c2306a5` and `6150d59` with the same pinned Packwiz dependency.
+Supply the two core executables and the verified Packwiz binary.
+
+```sh
+python Tests/portable/benchmarks/cli/removal.py /before/modpacktools /after/modpacktools /tools/packwiz > removal.csv
+```
+
+The explicit path runs the human CLI with `--yes --json`. The reviewed path
+starts a preview and supplies the resulting review token to a second process.
+Two warmups precede 15 alternating measurements per version and case. The
+harness checks that the transaction receipts match, the JAR is absent and the
+bytes of `pack.toml` and `index.toml` are identical across samples. These are
+warm-cache observations on a shared Linux x64 host with SDK 11.0.101.
+
+| Case | Earlier median ms | Updated median ms | Change |
+|---|---:|---:|---:|
+| Explicit approval | 328.67 | 242.38 | −26.3% |
+| Preview and approved application | 373.82 | 282.64 | −24.4% |
+
+[Raw samples](removal-linux-x64.csv) include process startup, stage creation,
+Packwiz refresh and publication. Preparing the pack three times made the third
+refresh redundant. The explicit path keeps its dry run and verifies the write
+set on application. With a review token the final stage checks the source
+fingerprint, changes and displayed facts before any pending journal is published.
+The integration suite counts Packwiz refresh calls and rejects stale reviews
+even with presentation disabled. It imposes no machine-dependent latency target.

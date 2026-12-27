@@ -161,6 +161,21 @@ def verify(exe, root, supplied_tool, contracts):
                         terminal_env, [("Remove the listed content?", "yes")], 0)
     plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|[\r\n]", "", approved)
     assert '"arguments":["remove","example.jar"]' in plain and '"applied":true' in plain and not jar.exists(), approved
+    if contracts is not None:
+        # Count actual Packwiz invocations without imposing machine-specific time limits.
+        log = root / "refreshes"
+        env.update(MODPACKTOOLS_TEST_PACKWIZ_PATH=str(tool), MODPACKTOOLS_TEST_REFRESH_LOG=str(log))
+        invoke("config", "set", "packwiz", contracts)
+        jar.write_bytes(original)
+        args = ["content", "remove", "example.jar"]
+        reviewed = invoke(*args)["presentation"]["review_token"]
+        assert log.read_text().splitlines() == ["refresh"] and jar.exists()
+        request_path.write_text(json.dumps(dict(schema_version=1, arguments=[*args, "--yes"], review_token=reviewed)))
+        invoke("--request-path", request_path, human=False)
+        assert log.read_text().splitlines() == ["refresh"] * 2 and not jar.exists()
+        jar.write_bytes(original)
+        invoke(*args, "--yes")
+        assert log.read_text().splitlines() == ["refresh"] * 4 and not jar.exists()
     print("PASS configuration, Packwiz, projects, builds, diff, local JAR, review invalidation and removal")
 
 
