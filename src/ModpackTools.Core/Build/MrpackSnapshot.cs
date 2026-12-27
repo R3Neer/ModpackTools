@@ -44,7 +44,7 @@ public static class MrpackSnapshot
         try
         {
             cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var file = ArchiveInput.Open(path);
             _ = ArchivePreflight.Validate(file, archiveLimits);
             using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

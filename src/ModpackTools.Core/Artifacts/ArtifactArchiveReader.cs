@@ -31,6 +31,9 @@ public static class ArtifactArchiveReader
         => ReadCore(path, loader, limits, null);
 
     public static ArtifactArchiveDeclarations Read(FileStream file, string displayPath, string loader, ArtifactTraversalLimits? limits = null)
+        => ReadBorrowed(file, displayPath, loader, limits);
+
+    internal static ArtifactArchiveDeclarations ReadBorrowed(Stream file, string displayPath, string loader, ArtifactTraversalLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         if (!file.CanRead || !file.CanSeek) throw new ArgumentException("Borrowed archive handle must be readable and seekable.", nameof(file));
@@ -56,14 +59,14 @@ public static class ArtifactArchiveReader
         return limits;
     }
 
-    private static ArtifactArchiveDeclarations ReadCore(string path, string loader, ArtifactTraversalLimits? limits, FileStream? supplied)
+    private static ArtifactArchiveDeclarations ReadCore(string path, string loader, ArtifactTraversalLimits? limits, Stream? supplied)
     {
         ArgumentNullException.ThrowIfNull(path); ArgumentNullException.ThrowIfNull(loader);
         limits = ValidatePolicy(limits);
         var scope = new Scope(limits, loader);
         try
         {
-            using var owned = supplied is null ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+            using var owned = supplied is null ? ArchiveInput.Open(path) : null;
             var file = supplied ?? owned!;
             file.Position = 0;
             scope.Preflight(file);
@@ -102,7 +105,7 @@ public static class ArtifactArchiveReader
         private int attempts, entries;
         private bool exhausted;
 
-        public void Preflight(FileStream file)
+        public void Preflight(Stream file)
         {
             // The scan allocates no entry index. Debit shared census before opening
             // ZipArchive; a local scan failure and a global exhaustion differ.

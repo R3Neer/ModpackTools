@@ -170,10 +170,10 @@ internal static class TransactionFiles
                 // Disposable staging copies need no disk sync. Recovery backups
                 // and protected writes do, before their journal advances.
                 output.Flush(flushToDisk: durable || destinationOwner is not null);
-                output.Position = 0;
-                if (!StringComparer.Ordinal.Equals(ReadHash(output, temporary, maximumBytes, cancellation), expectedHash))
-                    throw WindowsProjectIdentity.Error("ConcurrentChange", "Copy source differs from its protected hash", source);
                 temporaryIdentity = PosixFileSystem.StatusOf(output.SafeFileHandle, temporary);
+                using var readback = new PositionalReadStream(output);
+                if (!StringComparer.Ordinal.Equals(ReadHash(readback, temporary, maximumBytes, cancellation), expectedHash))
+                    throw WindowsProjectIdentity.Error("ConcurrentChange", "Copy source differs from its protected hash", source);
             }
 
             cancellation.ThrowIfCancellationRequested();

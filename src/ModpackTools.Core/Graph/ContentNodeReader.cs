@@ -57,8 +57,8 @@ internal static class ContentNodeReader
                 if (item.Source == ContentSource.Local)
                 {
                     var local = Contained(project.Root, "mods/" + item.Filename);
-                    using var file = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    observed = ArtifactArchiveReader.Read(file, local, project.Loader ?? "", nodeTraversal);
+                    using var file = ArchiveInput.Open(local);
+                    observed = ArtifactArchiveReader.ReadBorrowed(file, local, project.Loader ?? "", nodeTraversal);
                 }
                 else
                 {

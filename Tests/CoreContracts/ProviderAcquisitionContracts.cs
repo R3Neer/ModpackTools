@@ -90,6 +90,7 @@ internal static class ProviderAcquisitionContracts
                 try { await client.GetVersionAsync("v1"); throw new InvalidOperationException("Cancellation ignored."); }
                 catch (DomainException error) when (error.Id == "ModpackTools.Core.OperationCancelled") { }
             }
+            if (!OperatingSystem.IsWindows()) await VerifyCachePaths(root, now);
             await Loopback(root, now);
             if (Directory.EnumerateFiles(Path.Combine(root, "metadata"), "*.tmp").Any()) throw new InvalidOperationException("Owned HTTP temporary leaked.");
             async Task Failure(string id, string body, ProviderRequestLimits? limits)
@@ -100,6 +101,40 @@ internal static class ProviderAcquisitionContracts
             }
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task VerifyCachePaths(string root, DateTimeOffset now)
+    {
+        var link = Path.Combine(root, "linked-cache");
+        Directory.CreateSymbolicLink(link, Path.Combine(root, "metadata"));
+        try
+        {
+            await using var client = CreateClient(link, now);
+            _ = await client.GetVersionAsync("v1");
+            throw new InvalidOperationException("Provider accepted a linked cache directory.");
+        }
+        catch (DomainException error) when (error.Id == "ModpackTools.Metadata.LinkedCachePath") { }
+
+        if (!OperatingSystem.IsMacOS()) return;
+        var aliasRoot = "/tmp/modpack-provider-" + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(aliasRoot);
+        try
+        {
+            await using var client = CreateClient(aliasRoot, now);
+            _ = await client.GetVersionAsync("v1");
+            if (ProviderVersionCache.Read("/private" + aliasRoot, "v1", now).Version?.Id != "v1")
+                throw new InvalidOperationException("Provider did not share the cache through the Darwin temporary-directory alias.");
+
+            if (root.StartsWith("/private/var/", StringComparison.Ordinal))
+            {
+                await using var varClient = CreateClient(root["/private".Length..], now);
+                _ = await varClient.GetVersionAsync("v1");
+            }
+        }
+        finally { Directory.Delete(aliasRoot, recursive: true); }
+
+        static ModrinthVersionClient CreateClient(string path, DateTimeOffset time) =>
+            new(path, time, handler: new Handler((_, _) => Task.FromResult(Response("{\"id\":\"v1\"}"))));
     }
 
     private static async Task Loopback(string root, DateTimeOffset now)

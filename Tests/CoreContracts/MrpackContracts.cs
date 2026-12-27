@@ -10,6 +10,7 @@ internal static class MrpackContracts
         var home = Path.Combine(Path.GetTempPath(), "mpt-mrpack-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(home);
         try
         {
+            var license = new string('a', 128 * 1024);
             const string first = """{"name":"Fixture","versionId":"1","dependencies":{"minecraft":"1.21"},"files":[{"path":"mods/a.jar","hashes":{"sha1":"111","sha512":"222"},"downloads":["https://example.invalid/b","https://example.invalid/a"],"env":{"server":"required","client":"optional"},"fileSize":12}]}""";
             const string reordered = """{"versionId":"1","files":[{"fileSize":12,"env":{"client":"optional","server":"required"},"downloads":["https://example.invalid/a","https://example.invalid/b"],"hashes":{"sha512":"222","sha1":"111"},"path":"mods/a.jar"}],"dependencies":{"minecraft":"1.21"},"name":"Fixture"}""";
             var oldPath = Write("old.mrpack", first); var reorderedPath = Write("reordered.mrpack", reordered, reverse: true);
@@ -38,12 +39,12 @@ internal static class MrpackContracts
             {
                 var path = Path.Combine(home, name); using var file = File.Create(path); using var archive = new ZipArchive(file, ZipArchiveMode.Create);
                 if (reverse) Entry("overrides/config/a.txt", config);
-                Entry("modrinth.index.json", manifest); Entry("LICENSE.txt", "owned license");
+                Entry("modrinth.index.json", manifest); Entry("LICENSE.txt", license, CompressionLevel.NoCompression);
                 if (!reverse) Entry("overrides/config/a.txt", config);
                 if (extra) Entry("server-overrides/config/extra.txt", "extra");
                 if (duplicate) Entry("overrides/CONFIG/A.TXT", "duplicate");
                 return path;
-                void Entry(string entry, string value) { using var writer = new StreamWriter(archive.CreateEntry(entry).Open(), entry == "modrinth.index.json" ? manifestEncoding ?? new UTF8Encoding(false) : new UTF8Encoding(false)); writer.Write(value); }
+                void Entry(string entry, string value, CompressionLevel compression = CompressionLevel.Optimal) { using var writer = new StreamWriter(archive.CreateEntry(entry, compression).Open(), entry == "modrinth.index.json" ? manifestEncoding ?? new UTF8Encoding(false) : new UTF8Encoding(false)); writer.Write(value); }
             }
         }
         finally { Directory.Delete(home, true); }

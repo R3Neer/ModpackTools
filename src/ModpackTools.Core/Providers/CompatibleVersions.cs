@@ -60,10 +60,7 @@ public static class CompatibleVersions
         void Guard()
         {
             cancellation.ThrowIfCancellationRequested();
-            for (FileSystemInfo? entry = new FileInfo(path); entry is not null;
-                entry = entry is DirectoryInfo parent ? parent.Parent : ((FileInfo)entry).Directory)
-                if (!string.IsNullOrEmpty(entry.LinkTarget)) throw new DomainException("Versions.LinkedCachePath",
-                    "Version cache path is linked", "use a regular private cache directory", "InvalidData", entry.FullName);
+            ProviderCachePath.Guard(path, "Versions.LinkedCachePath", "Version cache path is linked");
         }
         Guard();
         AtomicJsonCacheFile.Write(directory, path, maximumBytes, writer =>

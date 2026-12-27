@@ -167,8 +167,14 @@ public sealed class ArtifactProvider : IAsyncDisposable
 
             async Task<VerifiedArtifactObservation?> ReadVerified(string candidate, VerifiedArtifactSource source, bool useReservation = false)
             {
-                FileStream file;
-                try { file = new(candidate, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.Asynchronous); }
+                if (Directory.Exists(candidate)) return null;
+                Stream file;
+                try
+                {
+                    file = OperatingSystem.IsWindows()
+                        ? new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.Asynchronous)
+                        : ArchiveInput.Open(candidate);
+                }
                 catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException) { return null; }
                 catch (UnauthorizedAccessException) when (Directory.Exists(candidate)) { return null; }
                 using (file)
@@ -183,7 +189,7 @@ public sealed class ArtifactProvider : IAsyncDisposable
                     }
                     if (!Matches(hash.GetHashAndReset())) return null;
                     token.ThrowIfCancellationRequested(); file.Position = 0;
-                    var declarations = ArtifactArchiveReader.Read(file, candidate, loader, traversal);
+                    var declarations = ArtifactArchiveReader.ReadBorrowed(file, candidate, loader, traversal);
                     token.ThrowIfCancellationRequested();
                     return new(source, candidate, request.Algorithm, request.Hash, declarations);
                 }
@@ -241,13 +247,9 @@ public sealed class ArtifactProvider : IAsyncDisposable
             localBytes += count;
         }
     }
-    private static void Guard(string path)
-    {
-        for (FileSystemInfo? entry = new FileInfo(path); entry is not null;
-            entry = entry is DirectoryInfo folder ? folder.Parent : ((FileInfo)entry).Directory)
-            if (!string.IsNullOrEmpty(entry.LinkTarget)) throw new DomainException("Content.LinkedArtifactCache", "Artifact cache path is linked",
-                "use a regular private cache directory", "InvalidData", entry.FullName);
-    }
+    private static void Guard(string path) =>
+        ProviderCachePath.Guard(path, "Content.LinkedArtifactCache", "Artifact cache path is linked");
+
     private static DomainException Limit(string target) => new("Content.ArtifactLimit", "Artifact lookup exceeds its resource limit",
         "use explicit bounded quotas or smaller artifacts", "LimitsExceeded", target);
 

@@ -18,8 +18,14 @@ internal static class ArtifactProviderContracts
         using (var memory = new MemoryStream())
         {
             using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
-            using (var writer = new StreamWriter(archive.CreateEntry("fabric.mod.json").Open(), new UTF8Encoding(false)))
+            {
+                // Force hashing past the file buffer before reopening the ZIP
+                // central directory on the same verified descriptor.
+                using (var padding = archive.CreateEntry("data.bin", CompressionLevel.NoCompression).Open())
+                    padding.Write(new byte[128 * 1024]);
+                using var writer = new StreamWriter(archive.CreateEntry("fabric.mod.json").Open(), new UTF8Encoding(false));
                 writer.Write("{\"schemaVersion\":1,\"id\":\"native_test\",\"version\":\"1.0.0\",\"environment\":\"*\"}");
+            }
             payload = memory.ToArray();
         }
         File.WriteAllBytes(local, payload);

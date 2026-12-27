@@ -103,8 +103,7 @@ public static class ProviderSearch
         void Guard()
         {
             if (cancellation.IsCancellationRequested) throw new DomainException("Core.OperationCancelled", "Search was cancelled", "retry when ready", "OperationStopped");
-            for (FileSystemInfo? info = new FileInfo(path); info is not null; info = info is DirectoryInfo parent ? parent.Parent : ((FileInfo)info).Directory)
-                if (!string.IsNullOrEmpty(info.LinkTarget)) throw new DomainException("Search.LinkedCachePath", "Search cache path is linked", "use a regular private cache directory", "InvalidData", info.FullName);
+            ProviderCachePath.Guard(path, "Search.LinkedCachePath", "Search cache path is linked");
         }
         Guard();
         AtomicJsonCacheFile.Write(directory, path, maximumBytes, writer =>
