@@ -2,8 +2,8 @@
 
 Manage Minecraft Java modpacks built with Packwiz on **Windows x64, Linux x64 and
 macOS on Apple Silicon**. The native `modpack` launcher renders commands with
-R3CLI. You can run it without installing .NET, Nushell or PowerShell. Use
-`modpack --no-human` for JSON or import the optional Nushell module for records.
+R3CLI. PowerShell and the .NET runtime are not required. Use `modpack --no-human`
+for JSON or import the optional Nushell module for records and lists.
 
 ModpackTools checks declared dependencies without launching Minecraft. Use
 `--strict` to stop when verification is incomplete. A clean report still needs
