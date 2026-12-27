@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using ModpackTools.Core;
+using ModpackTools.Core.Processes;
 
 internal static class NativeToolFixture
 {
@@ -58,25 +61,63 @@ internal static class NativeToolFixture
             case "flood":
                 for (var index = 0; index < 32; index++) { Console.Out.Write(new string('o', 8192)); Console.Error.Write(new string('e', 8192)); }
                 return 0;
+            case "split-quota": Console.Out.Write("12345678"); Console.Error.Write("12345678"); return 0;
+            case "owned-process-driver":
+                try
+                {
+                    var host = Environment.ProcessPath!;
+                    _ = NativeTool.RunAsync(host, ["--tool-fixture", "spawn-and-hang"], Environment.CurrentDirectory, host,
+                        new(TimeoutMilliseconds: 30000)).GetAwaiter().GetResult();
+                    return 0;
+                }
+                catch (DomainException error) { Console.Error.WriteLine(error.Id); return 1; }
             case "writer":
-                File.WriteAllText("fixture-writer.pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                WritePid("fixture-writer.pid", Environment.ProcessId);
                 while (true) { File.AppendAllText("fixture-writer.log", "owned\n"); Thread.Sleep(20); }
+            case "writer-parent":
+                using (StartFixture("writer", redirect: false))
+                {
+                    WritePid("fixture-intermediate.pid", Environment.ProcessId);
+                    Thread.Sleep(Timeout.Infinite);
+                    return 0;
+                }
             case "spawn-and-exit":
             case "spawn-and-hang":
-                var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.CurrentDirectory };
-                start.ArgumentList.Add("--tool-fixture"); start.ArgumentList.Add("writer");
-                using (var child = Process.Start(start) ?? throw new IOException("Fixture writer failed to start."))
+            case "spawn-without-inheriting-pipes":
+                using (StartFixture("writer-parent", redirect: mode == "spawn-without-inheriting-pipes"))
                 {
                     var wait = Stopwatch.StartNew();
-                    while (!File.Exists("fixture-writer.pid") && wait.ElapsedMilliseconds < 5000) Thread.Sleep(10);
-                    if (!File.Exists("fixture-writer.pid")) return 8;
-                    File.WriteAllText("fixture-parent.pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    if (mode == "spawn-and-exit") return 0;
+                    while ((!File.Exists("fixture-writer.pid") || !File.Exists("fixture-intermediate.pid")) && wait.ElapsedMilliseconds < 5000) Thread.Sleep(10);
+                    if (!File.Exists("fixture-writer.pid") || !File.Exists("fixture-intermediate.pid")) return 8;
+                    if (!OperatingSystem.IsWindows()) WritePid("fixture-helper.pid", GetParentProcess());
+                    WritePid("fixture-parent.pid", Environment.ProcessId);
+                    if (mode != "spawn-and-hang") return 0;
                     Thread.Sleep(Timeout.Infinite); return 0;
                 }
-            case "hang": File.WriteAllText("fixture-parent.pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)); Thread.Sleep(Timeout.Infinite); return 0;
+            case "hang": WritePid("fixture-parent.pid", Environment.ProcessId); Thread.Sleep(Timeout.Infinite); return 0;
             case "zero-invalid": return 0;
             default: return 9;
         }
     }
+
+    private static Process StartFixture(string mode, bool redirect)
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Environment.CurrentDirectory,
+            RedirectStandardInput = redirect,
+            RedirectStandardOutput = redirect,
+            RedirectStandardError = redirect,
+            ArgumentList = { "--tool-fixture", mode }
+        };
+        return Process.Start(start) ?? throw new IOException("Fixture child failed to start.");
+    }
+
+    private static void WritePid(string path, int pid) =>
+        File.WriteAllText(path, pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    [DllImport("libc", EntryPoint = "getppid")]
+    private static extern int GetParentProcess();
 }
