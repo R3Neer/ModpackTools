@@ -36,7 +36,7 @@ public static class ArtifactFreshness
         {
             cancellation.ThrowIfCancellationRequested();
             using var identity = WindowsProjectIdentity.Open(project.Root);
-            try { baseline = ProjectDiff.Latest(project, project, cancellation); }
+            try { baseline = ProjectDiff.Latest(project, cancellation); }
             catch (DomainException error) when (error.Id == "ModpackTools.Diff.BaselineNotFound") { return new("missing", "", null, Empty, ""); }
             var config = MutationConfiguration.Resolve(project, configurationDirectory);
             var directory = TransactionFiles.Within(config, "native-build-health/v2");
@@ -66,11 +66,11 @@ public static class ArtifactFreshness
             string Fingerprint()
             {
                 cancellation.ThrowIfCancellationRequested(); identity.AssertCurrent();
-                var latest = ProjectDiff.Latest(project, project, cancellation);
+                var latest = ProjectDiff.Latest(project, cancellation);
                 var source = SourceFingerprint.All(SourceTree.ReadForHealth(project.Root, limits.Sources, cancellation));
                 var hash = TransactionFiles.Hash(latest.FullName, limits.MaximumArtifactBytes, cancellation)
                     ?? throw new DomainException("Build.ArtifactChanged", "The selected build disappeared", "retry artifact verification", "InvalidOperation");
-                return TextHash.Compute(identity.Value.FileIdentity + "|" + source + "|" + latest.Name + "|" + latest.LastWriteTimeUtc.ToString("O", CultureInfo.InvariantCulture) + "|" + hash + "|artifact-validator=2");
+                return TextHash.Compute(identity.Value.FileIdentity + "|" + source + "|" + latest.Name + "|" + latest.LastWriteTimeUtc.ToString("O", CultureInfo.InvariantCulture) + "|" + hash + "|artifact-validator=3");
             }
             void AssertUnchanged()
             {

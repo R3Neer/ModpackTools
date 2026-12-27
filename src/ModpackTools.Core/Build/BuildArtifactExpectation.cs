@@ -22,6 +22,7 @@ internal sealed record BuildArtifactExpectation(string Name, string Version, Imm
         IReadOnlyDictionary<string, ProviderFile?> providers, CancellationToken cancellation)
     {
         if (!index.Valid) throw new ArgumentException("Build expectations require a verified index.", nameof(index));
+        PackwizExportRules.AssertIndex(stage, index, noRefresh: false, cancellation);
         var manifest = TomlDeclarationReader.Read(TextFile.Read(TransactionFiles.Within(stage.Root, "pack.toml")), new());
         if (manifest.Get("versions") is not TomlFields versions) throw Invalid("Pack versions are missing");
         var loaders = new[] { "fabric", "quilt", "forge", "neoforge" }.Where(loader => versions.Get(loader) is not TomlMissing).ToArray();

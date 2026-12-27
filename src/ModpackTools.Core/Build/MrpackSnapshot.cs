@@ -33,7 +33,9 @@ public static class MrpackSnapshot
         => ReadCore(path, limits, cancellation, false).Records;
     public static MrpackDocument ReadDocument(string path, MrpackReadLimits? limits = null, CancellationToken cancellation = default)
         => ReadCore(path, limits, cancellation, true);
-    private static MrpackDocument ReadCore(string path, MrpackReadLimits? limits, CancellationToken cancellation, bool hashes)
+    internal static MrpackDocument ReadExport(string path, MrpackReadLimits? limits, CancellationToken cancellation)
+        => ReadCore(path, limits, cancellation, hashes: true, export: true);
+    private static MrpackDocument ReadCore(string path, MrpackReadLimits? limits, CancellationToken cancellation, bool hashes, bool export = false)
     {
         limits ??= new(); var archiveLimits = limits.Archive ?? new(); archiveLimits.Validate();
         if (limits.MaximumExpandedBytes <= 0 || limits.MaximumManifestBytes is <= 0 or > 8 * 1024 * 1024 || limits.MaximumRecords <= 0 || limits.MaximumTextCharacters <= 0)
@@ -52,6 +54,7 @@ public static class MrpackSnapshot
             {
                 cancellation.ThrowIfCancellationRequested(); var name = entry.FullName; var directory = name.EndsWith('/');
                 Relative(directory ? name[..^1] : name); Text(name);
+                if (export) PackwizExportRules.AssertArchiveEntry(name);
                 if (!names.Add(directory ? name[..^1] : name)) throw Invalid("MRPack contains duplicate or case-colliding ZIP paths");
                 if ((entry.ExternalAttributes >> 16 & 0xF000) == 0xA000 || directory && entry.Length != 0) throw Invalid("MRPack contains a linked or nonempty directory entry");
             }
@@ -77,6 +80,7 @@ public static class MrpackSnapshot
             foreach (var item in files.EnumerateArray())
             {
                 cancellation.ThrowIfCancellationRequested(); Object(item); var name = String(item.GetProperty("path")); Relative(name);
+                if (export) PackwizExportRules.AssertArchiveFile(name);
                 var parts = new StringBuilder();
                 var fileHashes = Properties(item.GetProperty("hashes"), "hash:");
                 var downloads = item.GetProperty("downloads"); if (downloads.ValueKind != JsonValueKind.Array) throw Invalid("MRPack downloads must be an array");

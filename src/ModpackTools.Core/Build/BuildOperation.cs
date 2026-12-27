@@ -48,7 +48,13 @@ public static partial class BuildOperation
                 providerHandler: providerHandler?.Invoke(), artifactHandler: artifactHandler?.Invoke(), providerBaseUri: providerBaseUri).ConfigureAwait(false);
             GraphPolicy.Assert(health.Report, strict: request.Strict, build: true);
             ProjectIndexReport? index = null;
-            if (request.NoRefresh) { index = ProjectIndex.Read(stage, limits.Index, token); AssertIndex(index, false); }
+            if (request.NoRefresh)
+            {
+                index = ProjectIndex.Read(stage, limits.Index, token);
+                PackwizExportRules.AssertIndex(stage, index, noRefresh: true, token);
+                AssertIndex(index, false);
+            }
+            var exportRules = await PackwizExportRules.ApplyAsync(stage, token).ConfigureAwait(false);
             var started = Stopwatch.StartNew(); var logs = ImmutableArray.CreateBuilder<string>(); var logCharacters = 0;
             if (!request.NoRefresh) AddLog((await PackwizRefresh.RefreshAsync(stage, Tool(), nativeHost, limits.Tool, token).ConfigureAwait(false)).Output);
             index ??= ProjectIndex.Read(stage, limits.Index, token); AssertIndex(index, true);
@@ -70,13 +76,15 @@ public static partial class BuildOperation
                 AddLog(await NativeTool.RunAsync(Tool().Path!, ["modrinth", "export", "--output", temporary], stage.Root, nativeHost, limits.Tool, token).ConfigureAwait(false));
                 if (!File.Exists(temporary)) throw new DomainException("Build.ArtifactMissing", "Packwiz did not generate the expected build artifact", "modpack build --raw-log", "InvalidResult", TransactionFiles.Within(project.Root, "dist/" + name));
                 var after = ProjectIndex.Read(stage, limits.Index, token); AssertIndex(after, true);
+                PackwizExportRules.AssertIndex(stage, after, noRefresh: false, token);
                 var payloads = index.Files.ToDictionary(file => file.RelativePath, StringComparer.OrdinalIgnoreCase);
                 if (after.Files.Length != payloads.Count || after.Files.Any(file => !payloads.TryGetValue(file.RelativePath, out var before) || before.Metadata != file.Metadata || before.Sha256 != file.Sha256)
                     || ProjectReader.Read(stage.Root) != stage || TransactionFiles.Hash(metadataPath, 8 * 1024 * 1024, token) != editorialHash || TransactionFiles.Hash(descriptorPath, 8 * 1024 * 1024, token) != descriptorHash)
                     throw new DomainException("Build.SourceChanged", "Export changed frozen project inputs", "inspect the Packwiz export before retrying", "InvalidResult");
-                var archive = MrpackSnapshot.ReadDocument(temporary, limits.Archive, token);
+                var archive = MrpackSnapshot.ReadExport(temporary, limits.Archive, token);
                 await BuildArtifactValidation.VerifyAsync(expectation, archive, config, limits.Health?.Artifacts, stage.Loader ?? "", token, artifactHandler?.Invoke()).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested(); File.Move(temporary, final, overwrite: true); started.Stop();
+                token.ThrowIfCancellationRequested(); exportRules.Restore();
+                File.Move(temporary, final, overwrite: true); started.Stop();
                 var inventory = Rebase(health.Inventory, project);
                 return new(TransactionFiles.Within(project.Root, "dist/" + name), new FileInfo(final).Length, started.Elapsed,
                     [.. logs.Where(line => request.RawLog || !ManifestAddedLine().IsMatch(line))], health.Report, inventory, request.DryRun) { Snapshot = archive.Records };

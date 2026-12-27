@@ -22,10 +22,14 @@ public static class ProjectDiff
         return ProjectTransaction.ExecuteAsync(project, stateDirectory, Prepare, dryRun: true, limits: limits.Transaction, cancellation: cancellation, prepareOutput: prepareOutput);
         async Task<ProjectDiffResult> Prepare(ProjectContext stage, CancellationToken token)
         {
-            var baseline = Latest(stage, project, token); var snapshot = MrpackSnapshot.Read(baseline.FullName, limits.Archive, token);
+            var baseline = Latest(project, token);
+            var baselineUtc = baseline.LastWriteTimeUtc;
+            var stagedBaseline = TransactionFiles.Within(stage.Root, "dist/" + baseline.Name);
+            var snapshot = MrpackSnapshot.Read(stagedBaseline, limits.Archive, token);
             var inventory = InventoryReader.ReadForHealth(stage, limits.Health?.Inventory);
             var tool = resolvePackwiz();
             if (!tool.Available || tool.Path is null) throw new DomainException("Dependency.PackwizNotFound", "Required Packwiz executable is not available", "configure an existing native Packwiz executable", "ObjectNotFound", tool.Path);
+            var exportRules = await PackwizExportRules.ApplyAsync(stage, token).ConfigureAwait(false);
             _ = await PackwizRefresh.RefreshAsync(stage, tool, nativeHost, limits.Tool, token).ConfigureAwait(false);
             var index = ProjectIndex.Read(stage, limits.Index, token); AssertIndex(index);
             var expected = BuildArtifactExpectation.Read(stage, index, inventory, token);
@@ -35,20 +39,21 @@ public static class ProjectDiff
             _ = await NativeTool.RunAsync(tool.Path, ["modrinth", "export", "--output", temporary], stage.Root, nativeHost, limits.Tool, token).ConfigureAwait(false);
             if (!File.Exists(temporary)) throw new DomainException("Diff.TemporaryArtifactMissing", "Packwiz did not generate the temporary comparison artifact", "modpack build --raw-log", "InvalidResult");
             var after = ProjectIndex.Read(stage, limits.Index, token); AssertIndex(after);
+            PackwizExportRules.AssertIndex(stage, after, noRefresh: false, token);
             var payloads = index.Files.ToDictionary(file => file.RelativePath, StringComparer.OrdinalIgnoreCase);
             if (after.Files.Length != payloads.Count || after.Files.Any(file => !payloads.TryGetValue(file.RelativePath, out var before) || before.Metadata != file.Metadata || before.Sha256 != file.Sha256)
                 || ProjectReader.Read(stage.Root) != stage || TransactionFiles.Hash(metadata, 8 * 1024 * 1024, token) != metadataHash || TransactionFiles.Hash(descriptor, 8 * 1024 * 1024, token) != descriptorHash)
                 throw new DomainException("Build.SourceChanged", "Export changed frozen project inputs", "inspect the Packwiz export before retrying", "InvalidResult");
-            var current = MrpackSnapshot.ReadDocument(temporary, limits.Archive, token);
+            var current = MrpackSnapshot.ReadExport(temporary, limits.Archive, token);
             await BuildArtifactValidation.VerifyAsync(expected, current, config, limits.Health?.Artifacts, stage.Loader ?? "", token).ConfigureAwait(false);
             var comparison = MrpackSnapshot.Compare(snapshot, current.Records, cancellation: token);
-            token.ThrowIfCancellationRequested(); File.Delete(temporary);
-            return new(TransactionFiles.Within(project.Root, "dist/" + baseline.Name), baseline.LastWriteTimeUtc, comparison) { CurrentArtifact = current };
+            token.ThrowIfCancellationRequested(); exportRules.Restore(); File.Delete(temporary);
+            return new(baseline.FullName, baselineUtc, comparison) { CurrentArtifact = current };
         }
     }
-    internal static FileInfo Latest(ProjectContext stage, ProjectContext original, CancellationToken cancellation)
+    internal static FileInfo Latest(ProjectContext project, CancellationToken cancellation)
     {
-        var dist = TransactionFiles.Within(stage.Root, "dist"); FileInfo? latest = null; var entries = 0;
+        var dist = TransactionFiles.Within(project.Root, "dist"); FileInfo? latest = null; var entries = 0;
         if (Directory.Exists(dist))
             foreach (var item in new DirectoryInfo(dist).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = false }))
             {
@@ -57,7 +62,7 @@ public static class ProjectDiff
                 if (item is not FileInfo file || !file.Name.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) || file.Name.StartsWith(".modpacktools-", StringComparison.Ordinal)) continue;
                 if (latest is null || file.LastWriteTimeUtc > latest.LastWriteTimeUtc || file.LastWriteTimeUtc == latest.LastWriteTimeUtc && StringComparer.Ordinal.Compare(file.Name, latest.Name) < 0) latest = file;
             }
-        return latest ?? throw new DomainException("Diff.BaselineNotFound", $"No previous build exists in '{Path.Combine(original.Root, "dist")}'", "modpack build", "ObjectNotFound", Path.Combine(original.Root, "dist"));
+        return latest ?? throw new DomainException("Diff.BaselineNotFound", $"No previous build exists in '{dist}'", "modpack build", "ObjectNotFound", dist);
     }
     private static void AssertIndex(ProjectIndexReport report)
     {
