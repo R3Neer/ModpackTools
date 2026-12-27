@@ -62,6 +62,18 @@ internal static class NativeToolFixture
                 for (var index = 0; index < 32; index++) { Console.Out.Write(new string('o', 8192)); Console.Error.Write(new string('e', 8192)); }
                 return 0;
             case "split-quota": Console.Out.Write("12345678"); Console.Error.Write("12345678"); return 0;
+            case "report-linux-guard":
+                int helper = GetParentProcess();
+                Console.WriteLine($"{helper} {NativeToolContracts.FindLinuxGuard(helper, Environment.ProcessId)}");
+                return 0;
+            case "child-reaping-driver":
+                bool enabled = args.Contains("enable");
+                if (enabled && !NativeTool.TryEnableLinuxChildReaping()) return 8;
+                var executable = Environment.ProcessPath!;
+                var operations = Enumerable.Range(0, enabled ? 6 : 1).Select(_ =>
+                    NativeTool.RunAsync(executable, ["--tool-fixture", "report-linux-guard"], Environment.CurrentDirectory, executable));
+                foreach (var result in Task.WhenAll(operations).GetAwaiter().GetResult()) Console.Write(result.Stdout);
+                return 0;
             case "owned-process-driver":
                 try
                 {

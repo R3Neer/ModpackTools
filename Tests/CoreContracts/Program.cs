@@ -53,6 +53,7 @@ if (args.Length == 1 && args[0] == "refresh") return NativeToolFixture.Refresh()
 if (args.FirstOrDefault() == "--inspect-packwiz-refresh") return PackwizRefreshInspection.Run(args);
 if (args.Length == 1 && args[0] == "--verify-native-tools") { NativeToolContracts.VerifyAsync(nativeProcessCases: true).GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
 if (args is ["--verify-native-process-ownership"]) { NativeToolContracts.VerifyOwnedProcessesAsync().GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
+if (args is ["--verify-native-child-reaping"]) { NativeToolContracts.VerifyChildReapingAsync().GetAwaiter().GetResult(); Console.WriteLine("Native Linux child reaping contracts passed"); return 0; }
 if (args.Length == 1 && args[0] == "--verify-long-processes") { WindowsProcessContracts.VerifyAsync().GetAwaiter().GetResult(); Console.WriteLine("Native long executable/cwd, quoting, environment and concurrent EOF contracts passed"); return 0; }
 if (args.FirstOrDefault() == "--inspect-project-transaction") return ProjectTransactionInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-content-materialization") return ContentMaterializationInspection.Run(args);
