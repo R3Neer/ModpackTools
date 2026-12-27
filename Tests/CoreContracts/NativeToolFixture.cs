@@ -117,7 +117,7 @@ internal static class NativeToolFixture
         }
     }
 
-    private static Process StartFixture(string mode, bool redirect)
+    private static IDisposable StartFixture(string mode, bool redirect)
     {
         var start = new ProcessStartInfo(Environment.ProcessPath!)
         {
@@ -129,6 +129,10 @@ internal static class NativeToolFixture
             RedirectStandardError = redirect,
             ArgumentList = { "--tool-fixture", mode }
         };
+        // Redirecting the three standard streams alone does not clear unrelated
+        // inheritable handles on Windows. The explicit handle list models a
+        // descendant that really has closed every pipe owned by the tool.
+        if (OperatingSystem.IsWindows() && redirect) return WindowsProcess.StartNew(start);
         return Process.Start(start) ?? throw new IOException("Fixture child failed to start.");
     }
 

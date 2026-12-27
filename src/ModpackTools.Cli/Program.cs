@@ -7,6 +7,7 @@ using ModpackTools.Core.Processes;
 
 Console.OutputEncoding = new UTF8Encoding(false);
 if (args is ["--tool-child"]) return await NativeToolChild.RunAsync();
+NativeTool.TryEnableLinuxChildReaping();
 if (args is ["--human-protocol"]) { Console.WriteLine("1"); return 0; }
 
 // Only the user-facing launcher selects --human. The existing direct executable

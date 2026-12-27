@@ -8,6 +8,7 @@ using ModpackTools.Core.Processes;
 
 Console.OutputEncoding = new UTF8Encoding(false);
 if (args is ["--tool-child"]) return await NativeToolChild.RunAsync().ConfigureAwait(false);
+NativeTool.TryEnableLinuxChildReaping();
 if (args is ["--setup-protocol"]) { Console.WriteLine("1"); return 0; }
 var json = args.Contains("--json", StringComparer.Ordinal);
 using var cancellation = new CancellationTokenSource();

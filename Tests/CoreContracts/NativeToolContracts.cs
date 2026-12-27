@@ -112,7 +112,7 @@ internal static class NativeToolContracts
             await AssertStoppedAsync(timeout);
 
             var successful = Directory.CreateDirectory(Path.Combine(root, "successful")).FullName;
-            result = await Run("spawn-without-inheriting-pipes", successful);
+            result = await Run("spawn-without-inheriting-pipes", successful, new(TimeoutMilliseconds: 15000));
             Assert(result.ExitCode == 0, "short-lived tool completes with a descendant that closed the protocol pipes");
             await AssertStoppedAsync(successful);
 

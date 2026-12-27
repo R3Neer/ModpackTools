@@ -52,8 +52,10 @@ jobs:
         with:
           version: '0.116.1'
       - name: Publish locked native executables and build the release archive
+        id: build
         run: python scripts/build_native.py --contracts
       - name: Verify filesystem, processes, distribution and core contracts
+        if: "!cancelled() && steps.build.outcome == 'success'"
         shell: bash
         run: |
           set -eu
@@ -62,22 +64,24 @@ jobs:
           "$contracts" --verify-long-processes
           "$contracts" --verify-native-distribution
           "$contracts" --verify-native-tools
-          "$contracts"
+          if [[ "$RUNNER_OS" = Linux ]]; then "$contracts" --verify-native-child-reaping; fi
       - name: Verify cross-process leases and crash recovery
-        if: runner.os != 'Windows'
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows'"
         run: python Tests/compatibility/test-native-filesystem.py artifacts/contracts/CoreContracts
       - name: Exercise C# presentation and JSON with no shell adapter
+        if: "!cancelled() && steps.build.outcome == 'success'"
         run: python Tests/portable/test_presentation.py artifacts/cli/modpacktools${{ matrix.ext }}
       - name: Install ConPTY test driver
-        if: runner.os == 'Windows'
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows'"
         run: python -m pip install pywinpty
       - name: Verify the interactive setup wizard on a terminal
+        if: "!cancelled() && steps.build.outcome == 'success'"
         run: python Tests/portable/test_terminal.py artifacts/cli/modpacktools${{ matrix.ext }}
       - name: Exercise standalone, installation, update, rollback and retirement
-        if: runner.os != 'Windows'
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows'"
         run: python Tests/compatibility/test_portable_distribution.py --core artifacts/cli/modpacktools --launcher artifacts/launcher/modpack --setup artifacts/setup/modpacktools-setup --assets .
       - name: Verify protocol and published Windows 5.0.0 upgrade and rollback
-        if: runner.os == 'Windows'
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -94,7 +98,7 @@ jobs:
           python Tests/compatibility/test_portable_distribution.py --core artifacts/cli/modpacktools.exe --launcher artifacts/launcher/modpack.exe --setup artifacts/setup/modpacktools-setup.exe --assets . --legacy-package $package --legacy-sha256 $digest --legacy-nu (Get-Command nu).Source
           if ($LASTEXITCODE) { throw 'Native distribution checks failed' }
       - name: Verify native installation, update, retirement and Nu bootstrap
-        if: runner.os == 'Windows'
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -110,7 +114,7 @@ jobs:
           nu --no-config-file Tests/compatibility/Test-NativeNuLongPaths.nu (Join-Path $PWD 'artifacts/package')
           if ($LASTEXITCODE) { throw 'Long-path Nu bridge failed' }
       - name: Verify complete Nu command surface with pinned real Packwiz
-        if: runner.os == 'Windows'
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -122,6 +126,9 @@ jobs:
           $packwiz = Join-Path $destination 'packwiz.exe'
           if ((Get-FileHash -LiteralPath $packwiz).Hash -cne '7182F0B513A4FF117CA252B7EAEA2CEDEEDE19DD9A0BED77A10403D75A3C9295') { throw 'Packwiz executable digest mismatch' }
           ./Tests/compatibility/Invoke-NativeNuChecks.ps1 -Executable ./artifacts/cli/modpacktools.exe -NuExecutable (Get-Command nu).Source -StubExecutable ./artifacts/contracts/CoreContracts.exe -PackwizExecutable $packwiz
+      - name: Run all CoreContracts including the offline providers
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: ./artifacts/contracts/CoreContracts${{ matrix.ext }}
       - name: Retain the exact tested native package
         uses: actions/upload-artifact@v4
         with:
