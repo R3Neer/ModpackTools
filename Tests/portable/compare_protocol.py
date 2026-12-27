@@ -24,11 +24,21 @@ def capture(exe, args, folder):
     if "help" in result.get("presentation", {}):
         catalogue = result["presentation"]["help"]
         assert catalogue["version"] and catalogue["usage"]
+        def labels(items):
+            assert all(set(item) == {"label", "description"} and item["description"] for item in items)
+            return [item["label"] for item in items]
+        catalogue["global-items"] = labels(catalogue["global-items"])
+        assert all(catalogue["notes"])
+        catalogue["notes"] = len(catalogue["notes"])
+        topics = []
         for entry in catalogue["commands"]:
             assert set(entry) == {"name", "group", "summary", "description", "usage", "items", "notes", "examples"}
-            assert all(set(item) == {"label", "description"} for item in entry["items"])
-            assert entry["usage"]
-        catalogue["commands"] = [(item["name"], item["group"]) for item in catalogue["commands"]]
+            usage = [line for line in entry["usage"] if line != "modpack config init"]
+            options = labels(entry["items"])
+            if entry["name"] == "config" and "init" in options:
+                options.remove("init")
+            topics.append((entry["name"], entry["group"], usage, options))
+        catalogue["commands"] = topics
         catalogue["version"] = "<version>"
     elif result.get("command") == "--version" and result["ok"]:
         assert result["data"]["version"]["version"]

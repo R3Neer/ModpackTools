@@ -87,6 +87,7 @@ internal sealed record Failure(string Id, string Message, string Category, JsonE
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(EmptySuccessEnvelope))]
 [JsonSerializable(typeof(SelfUpdateEnvelope))]
+[JsonSerializable(typeof(HelpSource))]
 [JsonSerializable(typeof(HelpEnvelope))]
 [JsonSerializable(typeof(ConfigurationEnvelope))]
 [JsonSerializable(typeof(ConfigurationSetupEnvelope))]
