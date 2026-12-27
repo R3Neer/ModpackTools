@@ -8,7 +8,7 @@ namespace ModpackTools.Cli;
 
 internal static class CategoryCreationCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var values = new List<string>(); var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -44,6 +44,6 @@ internal static class CategoryCreationCommand
         using var output = new CategoryCreationResponse(command, arguments, project.Root);
         var result = await CategoryCreation.ExecuteAsync(project, new(values[0], options.GetValueOrDefault("name"), order), configurationDirectory,
             Path.GetFullPath(state), DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: output.PrepareAsync).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
     }
 }

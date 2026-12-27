@@ -6,7 +6,7 @@ namespace ModpackTools.Cli;
 
 internal static class ProjectRegistrationCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         if (requestedProject is not null) throw new DomainException("Option.ForbiddenCombination", "Option '--project' is not valid for this operation", "modpack project register --help", target: requestedProject);
         string[] names = ["path", "display-name", "display-version", "output-name"];
@@ -41,6 +41,6 @@ internal static class ProjectRegistrationCommand
         using var output = new ProjectRegistrationResponse(command, arguments, root, includePresentation);
         var result = await ProjectRegistration.ExecuteAsync(root, request, Path.GetFullPath(state), cancellation,
             prepareOutput: output.PrepareAsync).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
     }
 }

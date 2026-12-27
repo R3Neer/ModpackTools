@@ -16,7 +16,7 @@ internal static class ContentListCommand
     private const string Usage = "modpack content list [filters]";
     private static readonly string[] ValueOptions = ["type", "category", "side", "source", "state", "match"];
 
-    public static async Task RunAsync(string command, string[] arguments, string? projectId, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? projectId, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         var values = Parse(arguments.Skip(1).ToArray());
@@ -86,8 +86,7 @@ internal static class ContentListCommand
             writer.WriteEndObject();
         }
         cancellation.ThrowIfCancellationRequested();
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length));
-        Console.WriteLine();
+        return output.Finish(new InventoryView(PublicProject.From(project), view, health.Report));
     }
 
     private static Dictionary<string, string> Parse(string[] arguments)

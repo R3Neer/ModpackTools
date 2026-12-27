@@ -16,11 +16,11 @@ internal sealed class CategoryCreationResponse(string command, string[] argument
         if (buffer!.Length > 60L * 1024 * 1024) throw new DomainException("Core.OutputLimit", "Category output leaves no diagnostic reserve", "reduce the category metadata", "LimitsExceeded");
         return ValueTask.CompletedTask;
     }
-    public void Write(TransactionResult<CategoryListView> result)
+    public CommandResult Finish(TransactionResult<CategoryListView> result)
     {
         if (buffer is null || categories is null) throw new InvalidOperationException("Category output was not prepared.");
         if (!result.Diagnostics.IsEmpty) Serialize(ResponseDiagnostics.Bounded(result.Diagnostics, root));
-        Console.OpenStandardOutput().Write(buffer.GetBuffer(), 0, checked((int)buffer.Length)); Console.WriteLine();
+        return buffer.Finish(new CategoryListData(categories, ResponseDiagnostics.Bounded(result.Diagnostics, root)));
     }
     private void Serialize(PublicTransactionDiagnostic[]? diagnostics)
     {

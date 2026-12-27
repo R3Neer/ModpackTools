@@ -8,7 +8,7 @@ namespace ModpackTools.Cli;
 
 internal static class ModSideCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var values = new List<string>(); var dryRun = false;
@@ -31,7 +31,7 @@ internal static class ModSideCommand
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
         var result = await ModSideOperation.ExecuteAsync(project, new([.. values.Skip(2)], values[1], dryRun), configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
             ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: output.PrepareAsync<string>).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
         PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
             Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
     }

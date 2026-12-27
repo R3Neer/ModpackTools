@@ -11,7 +11,7 @@ namespace ModpackTools.Cli;
 
 internal static class ResourcePackCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var values = ImmutableArray.CreateBuilder<string>(); var dryRun = false; string? positionText = null;
@@ -56,7 +56,7 @@ internal static class ResourcePackCommand
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
         var result = await ResourcePackOperationRunner.ExecuteAsync(project, new(operation, values.Skip(1).ToImmutableArray(), position, dryRun),
             configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
         ValueTask Prepare(TransactionPreview<ResourcePackOperationResult> preview, CancellationToken token)
             => output.PrepareAsync(preview, token, dryRun ? null : Rows(preview.Result.Resources));
     }

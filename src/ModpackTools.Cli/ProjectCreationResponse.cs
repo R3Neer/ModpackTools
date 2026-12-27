@@ -30,12 +30,13 @@ internal sealed class ProjectCreationResponse(string command, string[] arguments
         return ValueTask.CompletedTask;
     }
 
-    public void Write(ProjectCreationResult result)
+    public CommandResult Finish(ProjectCreationResult result)
     {
         if (!prepared) throw new InvalidOperationException("Project creation output was not prepared.");
-        if (includePresentation && !result.Diagnostics.IsEmpty) Serialize(ResponseDiagnostics.Bounded(result.Diagnostics, root));
+        var diagnostics = includePresentation && !result.Diagnostics.IsEmpty ? ResponseDiagnostics.Bounded(result.Diagnostics, root) : null;
+        if (diagnostics is not null) Serialize(diagnostics);
         // Publication is terminal. Do not reread the project or check cancellation.
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(includePresentation ? new ProjectCreationPresentation("project-creation", project!, diagnostics) : (ResultView?)null);
     }
 
     private void Serialize(PublicTransactionDiagnostic[]? diagnostics)

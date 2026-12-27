@@ -8,7 +8,7 @@ namespace ModpackTools.Cli;
 
 internal static class ClassificationCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var remove = arguments[0].Equals("remove", StringComparison.OrdinalIgnoreCase);
@@ -34,12 +34,12 @@ internal static class ClassificationCommand
             using var removalOutput = new TransactionResponse(command, arguments, dryRun, project.Root);
             var removed = await CategoryRemoval.ExecuteAsync(project, new(values.ToImmutable(), clearAssignments, dryRun), configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
                 cancellation: cancellation, prepareOutput: removalOutput.PrepareAsync<ImmutableArray<string>>).ConfigureAwait(false);
-            removalOutput.Write(removed); return;
+            return removalOutput.Finish(removed);
         }
         var request = new ContentClassificationRequest(values.Skip(assign ? 1 : 0).ToImmutableArray(), assign ? values[0] : "unclassified", dryRun);
         using var output = new TransactionResponse(command, arguments, dryRun, project.Root);
         var result = await ContentClassification.ExecuteAsync(project, request, configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
             cancellation: cancellation, prepareOutput: output.PrepareAsync<string>).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
     }
 }

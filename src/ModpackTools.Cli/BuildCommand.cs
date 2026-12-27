@@ -10,7 +10,7 @@ namespace ModpackTools.Cli;
 
 internal static class BuildCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         var switches = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var values = new List<string>();
@@ -49,7 +49,7 @@ internal static class BuildCommand
                 };
             }
         }
-        output.Write(result);
+        return output.Finish(result);
         PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
             Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");
     }

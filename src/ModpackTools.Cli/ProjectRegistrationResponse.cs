@@ -36,12 +36,13 @@ internal sealed class ProjectRegistrationResponse(string command, string[] argum
         return ValueTask.CompletedTask;
     }
 
-    public void Write(TransactionResult<ProjectRegistrationResult> result)
+    public CommandResult Finish(TransactionResult<ProjectRegistrationResult> result)
     {
         if (!prepared) throw new InvalidOperationException("Project registration output was not prepared.");
-        if (includePresentation && !result.Diagnostics.IsEmpty) Serialize(ResponseDiagnostics.Bounded(result.Diagnostics, root));
+        var diagnostics = includePresentation && !result.Diagnostics.IsEmpty ? ResponseDiagnostics.Bounded(result.Diagnostics, root) : null;
+        if (diagnostics is not null) Serialize(diagnostics);
         // Publication is terminal. Do not reread the project or check cancellation.
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(includePresentation ? new ProjectRegistrationPresentation("project-registration", project!, createdFiles, diagnostics) : (ResultView?)null);
     }
 
     private void Serialize(PublicTransactionDiagnostic[]? diagnostics)

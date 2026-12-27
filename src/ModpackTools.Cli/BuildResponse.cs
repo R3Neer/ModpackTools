@@ -23,11 +23,11 @@ internal sealed class BuildResponse(string command, string[] arguments, string r
         buffer.Capacity = checked((int)buffer.Length + reserve);
         return ValueTask.CompletedTask;
     }
-    public void Write(TransactionResult<BuildResult> result)
+    public CommandResult Finish(TransactionResult<BuildResult> result)
     {
         if (buffer is null || prepared is null) throw new InvalidOperationException("Build output was not prepared.");
         if (!result.Diagnostics.IsEmpty) Serialize(result.Diagnostics);
-        Console.OpenStandardOutput().Write(buffer.GetBuffer(), 0, checked((int)buffer.Length)); Console.WriteLine();
+        return buffer.Finish(new BuildView(prepared, ResponseDiagnostics.Bounded(result.Diagnostics, root)));
     }
     private void Serialize(ImmutableArray<TransactionDiagnostic> diagnostics)
     {

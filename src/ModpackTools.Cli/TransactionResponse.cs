@@ -11,6 +11,7 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
 {
     private NativeOutputBuffer? buffer;
     private PublicTransactionChange[]? changes;
+    private PublicTransaction? receipt;
     private PublicInventoryItem[]? resources;
     private RemovalPresentation? presentation;
     private ContentPlanPresentation? contentPresentation;
@@ -43,7 +44,7 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         return ValueTask.CompletedTask;
     }
 
-    public void Write<T>(TransactionResult<T> result)
+    public CommandResult Finish<T>(TransactionResult<T> result)
     {
         if (buffer is null || changes is null) throw new InvalidOperationException("Transaction output was not prepared.");
         // Committed is terminal: no cancellation checkpoint or fallible domain
@@ -52,11 +53,12 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         {
             Serialize(new(result.Applied, dryRun, isPreview, changes.Length, changes, ResponseDiagnostics.Bounded(result.Diagnostics, root)));
         }
-        Console.OpenStandardOutput().Write(buffer.GetBuffer(), 0, checked((int)buffer.Length)); Console.WriteLine();
+        return buffer.Finish(new ChangesView(receipt!, resources, presentation, contentPresentation));
     }
 
     private void Serialize(PublicTransaction transaction)
     {
+        receipt = transaction;
         buffer ??= new("Content transaction", "reduce the requested batch before applying it");
         buffer.SetLength(0); buffer.Position = 0;
         using var writer = new Utf8JsonWriter(buffer);

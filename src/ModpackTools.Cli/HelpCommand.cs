@@ -20,7 +20,7 @@ internal static class HelpCommand
     public static bool Applies(string command, string[] arguments) => command.Length == 0 || command.Equals("--help", StringComparison.OrdinalIgnoreCase)
         || arguments.Contains("--help", StringComparer.OrdinalIgnoreCase);
 
-    public static void Run(string command, string[] arguments)
+    public static CommandResult Run(string command, string[] arguments)
     {
         using var resource = typeof(HelpCommand).Assembly.GetManifestResourceStream("ModpackTools.HelpCatalogue")
             ?? throw new InvalidOperationException("Embedded help catalogue is missing.");
@@ -38,7 +38,7 @@ internal static class HelpCommand
         var result = new HelpEnvelope(1, true, command, arguments, new(global ? new(null) : null), new(catalogue, topic));
         using var output = new NativeOutputBuffer("Help", "use the packaged command catalogue");
         JsonSerializer.Serialize(output, result, WireJsonContext.Default.HelpEnvelope);
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(result.Presentation);
     }
 
     private static void Validate(HelpCatalogue value)

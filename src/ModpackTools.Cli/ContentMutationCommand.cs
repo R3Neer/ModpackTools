@@ -11,7 +11,7 @@ namespace ModpackTools.Cli;
 
 internal static class ContentMutationCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         var request = Parse(arguments);
@@ -24,7 +24,7 @@ internal static class ContentMutationCommand
         using var output = new TransactionResponse(command, arguments, request.DryRun, project.Root);
         var result = await ContentOperation.ExecuteAsync(project, request, configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow,
             ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: includePresentation ? output.PrepareContentAsync : output.PrepareAsync<ContentPlan>).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
         PackwizObservation ResolveTool()
         {
             var configured = ConfigurationReader.ReadPackwizPath(configurationDirectory);

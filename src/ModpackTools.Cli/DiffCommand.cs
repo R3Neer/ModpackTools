@@ -10,7 +10,7 @@ namespace ModpackTools.Cli;
 
 internal static class DiffCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         foreach (var token in arguments)
@@ -25,7 +25,7 @@ internal static class DiffCommand
         var result = await ProjectDiff.CompareAsync(project, configurationDirectory, Path.GetFullPath(state), ResolveTool, Environment.ProcessPath!,
             cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
         if (!result.Diagnostics.IsEmpty) Serialize(result.Result, ResponseDiagnostics.Bounded(result.Diagnostics, project.Root));
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(new DiffView(PublicProject.From(project), result.Result, ResponseDiagnostics.Bounded(result.Diagnostics, project.Root)));
         ValueTask Prepare(TransactionPreview<ProjectDiffResult> preview, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); Serialize(preview.Result, null);

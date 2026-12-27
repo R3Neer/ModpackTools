@@ -9,7 +9,7 @@ namespace ModpackTools.Cli;
 
 internal static class PinCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation)
     {
         var selectors = ImmutableArray.CreateBuilder<string>(); var dryRun = false;
@@ -31,7 +31,7 @@ internal static class PinCommand
         var result = await ContentPinning.ExecuteAsync(project, new(selectors.ToImmutable(), arguments[0].Equals("pin", StringComparison.OrdinalIgnoreCase), dryRun),
             configurationDirectory, Path.GetFullPath(state), DateTimeOffset.UtcNow, ResolveTool, Environment.ProcessPath!, cancellation: cancellation,
             prepareOutput: output.PrepareAsync<ImmutableArray<string>>).ConfigureAwait(false);
-        output.Write(result);
+        return output.Finish(result);
 
         PackwizObservation ResolveTool() => PackwizRefresh.Resolve(ConfigurationReader.ReadPackwizPath(configurationDirectory), Environment.GetEnvironmentVariable("PATH"),
             Path.Combine(configurationDirectory, "tools", "packwiz", "dfd8b68", "packwiz.exe"), "dfd8b68");

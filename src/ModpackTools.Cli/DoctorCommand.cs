@@ -10,7 +10,7 @@ namespace ModpackTools.Cli;
 
 internal static class DoctorCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
+    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? activeProject,
         string configurationDirectory, CancellationToken cancellation, DoctorRepairScope scope = DoctorRepairScope.All,
         bool includePresentation = false, string? reviewToken = null)
     {
@@ -77,7 +77,7 @@ internal static class DoctorCommand
             Serialize(report, repair);
         }
         if (repair?.Applied != true) cancellation.ThrowIfCancellationRequested();
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(new DoctorView(report, repair, presentation));
 
         ValueTask ReviewProject(DoctorRepairResult receipt, PackwizObservation tool, CancellationToken token)
         {
