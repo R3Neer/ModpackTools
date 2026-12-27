@@ -26,6 +26,21 @@ internal static class TransactionFiles
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
     }
 
+    internal static Stream OpenSeekableRead(string path, long maximumBytes, bool defaultStreamOnly = false)
+    {
+        var file = OpenRead(path);
+        try
+        {
+            WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, maximumBytes, path, defaultStreamOnly);
+            return OperatingSystem.IsWindows() ? file : new PositionalReadStream(file);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
     internal static void EnsureDirectory(string path)
     {
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
