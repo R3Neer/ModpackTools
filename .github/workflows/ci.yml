@@ -64,7 +64,7 @@ jobs:
           dotnet run --project Tests/CliContracts --no-build -c Release
       - name: Run offline projects and builds with embedded Packwiz
         if: "!cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows'"
-        run: python Tests/portable/test_operations.py artifacts/cli/modpacktools
+        run: python Tests/portable/test_operations.py artifacts/cli/modpacktools --contracts artifacts/contracts/CoreContracts
       - name: Verify filesystem, processes, distribution and core contracts
         if: "!cancelled() && steps.build.outcome == 'success'"
         shell: bash
@@ -136,7 +136,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $destination
           $packwiz = Join-Path $destination 'packwiz.exe'
           if ((Get-FileHash -LiteralPath $packwiz).Hash -cne '7182F0B513A4FF117CA252B7EAEA2CEDEEDE19DD9A0BED77A10403D75A3C9295') { throw 'Packwiz executable digest mismatch' }
-          python Tests/portable/test_operations.py artifacts/cli/modpacktools.exe $packwiz
+          python Tests/portable/test_operations.py artifacts/cli/modpacktools.exe --packwiz $packwiz --contracts artifacts/contracts/CoreContracts.exe
           if ($LASTEXITCODE) { throw 'Packwiz operation checks failed' }
           ./Tests/compatibility/Invoke-NativeNuChecks.ps1 -Executable ./artifacts/cli/modpacktools.exe -NuExecutable (Get-Command nu).Source -StubExecutable ./artifacts/contracts/CoreContracts.exe -PackwizExecutable $packwiz
       - name: Run all CoreContracts including the offline providers

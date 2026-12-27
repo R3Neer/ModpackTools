@@ -1,10 +1,10 @@
 """Offline user workflow using the real Native AOT host and verified Packwiz."""
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import zipfile
 
@@ -26,11 +26,11 @@ fabric = "0.15.11"
 minecraft = "1.20.1"
 ''', encoding="utf-8")
     (path / "config/example.txt").write_text("before")
-    (path / ".packwizignore").write_bytes(b"/.modpack/\n/dist/\n/private.txt\n")
+    (path / ".packwizignore").write_bytes(b"!*.mrpack\n/private.txt\n")
     (path / "private.txt").write_text("exclude me")
 
 
-def verify(exe, root, supplied_tool):
+def verify(exe, root, supplied_tool, contracts):
     config = root / "config"
     packs = root / "My packs Ω"
     project = packs / "Fixture with spaces"
@@ -64,10 +64,16 @@ def verify(exe, root, supplied_tool):
         again = invoke("doctor", "--fix", "--yes")["data"]["doctor"]["repair"]
         assert not again["packwiz_installed"] and not again["configuration_updated"], again
     else:
-        invoke("config", "set", "packwiz", supplied_tool)
+        tool = supplied_tool
+        invoke("config", "set", "packwiz", tool)
     checks = invoke("doctor")["data"]["doctor"]["checks"]
     assert any(row["section"] == "PACKWIZ" and row["status"] == "pass" for row in checks), checks
     assert any(row["label"] == "R3CLI" and row["status"] == "pass" for row in checks), checks
+
+    if contracts is not None:
+        subprocess.run([contracts, "--verify-project-creation"], check=True, timeout=90)
+        for suite in ("build", "artifact-freshness", "content-operations", "content-pinning", "removal"):
+            subprocess.run([contracts, f"--verify-{suite}", tool], check=True, timeout=180)
 
     invoke("project", "register", "test", "--path", project)
     projects = invoke("project", "list")["data"]["projects"]["items"]
@@ -84,6 +90,7 @@ def verify(exe, root, supplied_tool):
     invoke("build", "-n")
     assert (project / "pack.toml").read_bytes() == before and not list((project / "dist").iterdir())
     ignore = (project / ".packwizignore").read_bytes()
+    (project / "dist/report.txt").write_text("private build history")
     for _ in range(2):
         result = invoke("build")["data"]["build"]
         artifact = Path(result["path"])
@@ -122,6 +129,10 @@ def verify(exe, root, supplied_tool):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=lambda value: Path(value).resolve())
+    parser.add_argument("--packwiz", type=lambda value: Path(value).resolve())
+    parser.add_argument("--contracts", type=lambda value: Path(value).resolve())
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ModpackTools native ") as folder:
-        verify(Path(sys.argv[1]).resolve(), Path(folder).resolve(),
-               Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None)
+        verify(args.executable, Path(folder).resolve(), args.packwiz, args.contracts)
