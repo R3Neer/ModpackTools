@@ -7,7 +7,7 @@ namespace ModpackTools.Core.Distribution;
 
 internal static class NativeInstallationBootstrap
 {
-    private static readonly string[] Names = ["modpack.exe", "modpacktools-setup.exe"];
+    private static readonly string[] Names = [NativePackageManifest.LauncherFile, NativePackageManifest.SetupFile];
     public static void Ensure(string applicationRoot, NativePreparedPackage version, bool active, CancellationToken cancellation)
     {
         var bin = Path.Combine(applicationRoot, "bin"); var metadata = Path.Combine(bin, "bootstrap.json");
@@ -34,13 +34,14 @@ internal static class NativeInstallationBootstrap
                 using var source = new FileStream(Path.Combine(version.Directory, file.Path), FileMode.Open, FileAccess.Read, FileShare.Read);
                 using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 if (NativePackageArchive.Copy(source, target, file.Length, cancellation) != file.Sha256) throw Error("BootstrapChanged", "Verified bootstrap source changed", path);
+                NativeExecutableImage.MarkExecutable(target.SafeFileHandle);
                 target.Flush(flushToDisk: true);
             }
             using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, path, defaultStreamOnly: true);
             if (input.Length != file.Length || NativePackageArchive.Copy(input, Stream.Null, file.Length, cancellation) != file.Sha256)
                 throw Error("BootstrapChanged", "Stable bootstrap bytes changed; retain them for inspection", path);
-            NativePackageArchive.VerifyNativeExecutable(path);
+            NativeExecutableImage.Verify(path, requireExecutableMode: true);
         }
         if (!File.Exists(metadata))
         {

@@ -17,7 +17,10 @@ internal static class NativeRetirementCensus
     internal static NativeNuObservation Observe(string executable)
     {
         var result = ImmutableArray.CreateBuilder<NativeNuProcess>();
-        var names = new[] { "nu", Path.GetFileNameWithoutExtension(executable) }.Distinct(StringComparer.OrdinalIgnoreCase);
+        // The generated Nu module can also be used with a shell installed after setup.
+        var configuredName = Path.GetFileNameWithoutExtension(executable);
+        var names = string.IsNullOrEmpty(configuredName) || configuredName.Equals("nu", StringComparison.OrdinalIgnoreCase)
+            ? ["nu"] : new[] { "nu", configuredName };
         try
         {
             foreach (var name in names)

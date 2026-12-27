@@ -4,6 +4,13 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 
+if (args is ["--human", "fixture-wait"]) return NativeDistributionContracts.RunWaitingChildAsync().GetAwaiter().GetResult();
+if (args is ["--verify-native-distribution"])
+{
+    NativeDistributionContracts.Verify();
+    Console.WriteLine("Native distribution contracts passed");
+    return 0;
+}
 if (args.FirstOrDefault() == "--inspect-native-release-update") return NativeReleaseUpdateInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-native-release") return NativeReleaseInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-native-retirement") return NativeRetirementInspection.Run(args);

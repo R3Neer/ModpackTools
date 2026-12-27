@@ -4,34 +4,67 @@ using ModpackTools.Core.Distribution;
 using ModpackTools.Core.Processes;
 
 if (args is ["--launcher-protocol"]) { Console.WriteLine("1"); return 0; }
+
 try
 {
     var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Launcher executable path is unavailable");
     var directory = Path.GetDirectoryName(executable)!;
-    var stable = StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileName(directory), "bin");
-    var parent = Path.GetDirectoryName(directory)!;
-    if (!stable && !StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileName(parent), "versions")) throw new InvalidOperationException("Run the launcher from its managed application directory");
-    var root = stable ? parent : Path.GetDirectoryName(parent)!;
+    var parent = Path.GetDirectoryName(directory);
+    var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    var name = Path.GetFileName(directory);
+    bool stable = name.Equals("bin", comparison) && parent is not null && HasInstallationRoot(parent);
+    var applicationRoot = parent is null ? null : Path.GetDirectoryName(parent);
+    bool versioned = Path.GetFileName(parent)?.Equals("versions", comparison) == true
+        && applicationRoot is not null && HasInstallationRoot(applicationRoot);
+
+    if (!stable && !versioned)
+        return await LaunchAsync(NativePackageArchive.VerifyStandalone(directory), delegateLauncher: false).ConfigureAwait(false);
+
     NativeLaunchPin pin;
-    await using (var admission = await NativeInstallationRoot.AcquireAsync(root).ConfigureAwait(false))
-        pin = stable ? admission.PinCurrent() : admission.PinVersion(Path.GetFileName(directory));
+    await using (var admission = await NativeInstallationRoot.AcquireAsync(stable ? parent! : applicationRoot!).ConfigureAwait(false))
+        pin = stable ? admission.PinCurrent() : admission.PinVersion(name);
     using (pin)
-    {
-        var options = args.TakeWhile(argument => argument != "--").ToArray();
-        var machine = options.Contains("--no-human", StringComparer.Ordinal);
-        var start = new ProcessStartInfo(stable ? Path.Combine(pin.Directory, "modpack.exe")
-            : machine ? Path.Combine(pin.Directory, "modpacktools.exe") : pin.NuExecutable)
-        { UseShellExecute = false };
-        if (!stable && !machine)
-        { start.ArgumentList.Add("--no-config-file"); start.ArgumentList.Add(Path.Combine(pin.Directory, "cli.nu")); }
-        else if (!stable && !options.Contains("--json", StringComparer.Ordinal)) start.ArgumentList.Add("--json");
-        foreach (var argument in args) start.ArgumentList.Add(argument);
-        using var child = WindowsProcess.StartNew(start);
-        Console.CancelKeyPress += (_, eventArgs) => eventArgs.Cancel = true;
-        await child.WaitForExitAsync().ConfigureAwait(false); return child.ExitCode;
-    }
+        return await LaunchAsync(pin.Directory, delegateLauncher: stable).ConfigureAwait(false);
 }
 catch (DomainException error)
-{ Console.Error.WriteLine(error.Id + ": " + error.Message + (error.Target is TextTarget target ? "\nTarget: " + target.Value : "")); return 1; }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
-{ Console.Error.WriteLine("ModpackTools.Installation.LaunchFailed: " + error.Message); return 1; }
+{
+    Console.Error.WriteLine(error.Id + ": " + error.Message + (error.Target is TextTarget target ? "\nTarget: " + target.Value : ""));
+    return 1;
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+{
+    Console.Error.WriteLine("ModpackTools.Installation.LaunchFailed: " + error.Message);
+    return 1;
+}
+
+static bool HasInstallationRoot(string root) =>
+    File.Exists(Path.Combine(root, "installation.json")) || File.Exists(Path.Combine(root, "bin", "bootstrap.json"));
+
+async Task<int> LaunchAsync(string directory, bool delegateLauncher)
+{
+    var name = HostPlatform.Executable(delegateLauncher ? "modpack" : "modpacktools");
+    var start = new ProcessStartInfo(Path.Combine(directory, name)) { UseShellExecute = false };
+    if (!delegateLauncher)
+    {
+        var options = args.TakeWhile(argument => argument != "--").ToArray();
+        if (!options.Contains("--no-human", StringComparer.Ordinal))
+            start.ArgumentList.Add("--human");
+        else if (!options.Contains("--json", StringComparer.Ordinal))
+            start.ArgumentList.Add("--json");
+    }
+    foreach (var argument in args)
+        start.ArgumentList.Add(argument);
+
+    ConsoleCancelEventHandler keepPin = (_, signal) => signal.Cancel = true;
+    Console.CancelKeyPress += keepPin;
+    try
+    {
+        using var child = WindowsProcess.StartNew(start);
+        await child.WaitForExitAsync().ConfigureAwait(false);
+        return child.ExitCode;
+    }
+    finally
+    {
+        Console.CancelKeyPress -= keepPin;
+    }
+}

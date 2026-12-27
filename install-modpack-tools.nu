@@ -13,7 +13,8 @@ def main [
     if $root == null or $package == null or $sha256 == null {
         error make {msg: 'Supply --root NEW_DIRECTORY --package NATIVE_ZIP --sha256 TRUSTED_SHA256. Verify the archive before executing its extracted native setup.'}
     }
-    let helper = if $setup == null { $SCRIPT_DIR | path join 'modpacktools-setup.exe' } else {$setup}
+    let setup_name = if $nu.os-info.name == 'windows' { 'modpacktools-setup.exe' } else { 'modpacktools-setup' }
+    let helper = if $setup == null { $SCRIPT_DIR | path join $setup_name } else {$setup}
     if not ($helper | path exists) or ($helper | path type) != 'file' {
         error make {msg: $'Native setup executable not found: ($helper). Extract a trusted native package and pass --setup; no shell will be installed.'}
     }

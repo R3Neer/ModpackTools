@@ -72,12 +72,12 @@ public static class NativeReleaseChannel
             if (root.GetProperty("html_url").GetString() != releaseUrl) throw Error("InvalidRelease", "Stable release location is not the official repository");
             var assets = root.GetProperty("assets");
             if (assets.ValueKind != JsonValueKind.Array || assets.GetArrayLength() > 64) throw Error("InvalidRelease", "Release asset list is invalid or exceeds its quota");
-            var name = "ModpackTools-Native-win-x64-" + version + ".zip"; NativeReleaseAsset? selected = null;
+            var name = NativePackageManifest.ArchiveName(version); NativeReleaseAsset? selected = null;
             foreach (var asset in assets.EnumerateArray())
             {
                 Unique(asset);
                 if (asset.GetProperty("name").GetString() != name) continue;
-                if (selected is not null) throw Error("InvalidAsset", "The stable release contains duplicate native Windows packages");
+                if (selected is not null) throw Error("InvalidAsset", $"The stable release contains duplicate native {HostPlatform.Rid} packages");
                 var url = "https://github.com/R3Neer/ModpackTools/releases/download/" + tag + "/" + name;
                 var digest = asset.GetProperty("digest").GetString(); var length = asset.GetProperty("size").GetInt64();
                 if (asset.GetProperty("browser_download_url").GetString() != url || asset.GetProperty("state").GetString() != "uploaded"
@@ -86,7 +86,7 @@ public static class NativeReleaseChannel
                     throw Error("InvalidAsset", "Native release asset URL, digest, upload state or size is invalid");
                 selected = new(name, url, digest[7..].ToUpperInvariant(), length);
             }
-            return new(version, tag, releaseUrl, selected, selected is null ? "This stable release has no native Windows x64 package; legacy PowerShell packages are not installed" : null);
+            return new(version, tag, releaseUrl, selected, selected is null ? $"This stable release has no native {HostPlatform.Rid} package; legacy PowerShell packages are not installed" : null);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or ArgumentException)
         { throw Error("InvalidRelease", "Official stable release metadata is invalid", error.Message); }
