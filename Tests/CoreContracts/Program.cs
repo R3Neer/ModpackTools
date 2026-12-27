@@ -1,8 +1,15 @@
 using ModpackTools.Core.Data;
 using ModpackTools.Core.Inventory;
+using ModpackTools.Core.Processes;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+
+// Only the invoking host owns tool groups. The fixture driver tests both
+// opt-in and unconfigured hosts and makes that choice itself.
+if (args is ["--tool-child"]) return NativeToolChild.RunAsync().GetAwaiter().GetResult();
+if (args is ["--tool-fixture", ..]) return NativeToolFixture.Run(args[1..]);
+NativeTool.TryEnableLinuxChildReaping();
 
 if (args is ["--human", "fixture-wait"]) return NativeDistributionContracts.RunWaitingChildAsync().GetAwaiter().GetResult();
 if (args is ["--verify-native-distribution"])
@@ -54,8 +61,6 @@ if (args.FirstOrDefault() == "--inspect-solution-search") return SolutionSearchI
 if (args.FirstOrDefault() == "--inspect-candidate-acquisition") return CandidateAcquisitionInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-project-lookup") return ProjectLookupInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-content-plan") return ContentPlanInspection.Run(args);
-if (args.Length == 1 && args[0] == "--tool-child") return ModpackTools.Core.Processes.NativeToolChild.RunAsync().GetAwaiter().GetResult();
-if (args.FirstOrDefault() == "--tool-fixture") return NativeToolFixture.Run(args.Skip(1).ToArray());
 if (args.Length == 1 && args[0] == "refresh") return NativeToolFixture.Refresh();
 if (args.FirstOrDefault() == "--inspect-packwiz-refresh") return PackwizRefreshInspection.Run(args);
 if (args.Length == 1 && args[0] == "--verify-native-tools") { NativeToolContracts.VerifyAsync(nativeProcessCases: true).GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
