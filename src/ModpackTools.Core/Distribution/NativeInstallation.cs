@@ -31,9 +31,10 @@ public static class NativeInstallation
                 || TransactionFiles.IsBelow(stateDirectory, prepared.Identity.CanonicalRoot)) throw Error("UnsafeState", "Prepared packages and recovery-state directories must be separate trees", stateDirectory);
             var selectedNu = install ? NativeInstallationRoot.ResolveNuExecutable(nu)
                 : NativeInstallationRoot.Read(root).NuExecutable;
-            // Reject malformed roles/unsupported Nu before reserving a new root.
+            // Reject malformed roles or a required unsupported Nu before reserving a new root.
+            bool requireNu = install && selectedNu.Length > 0;
             await NativeInstallationSmoke.VerifyAsync(prepared, selectedNu, nativeHost, cancellation,
-                requireNu: install && selectedNu.Length > 0, verifyPortableLauncher: true).ConfigureAwait(false);
+                requireNu, verifyPortableLauncher: true).ConfigureAwait(false);
             if (install) { _ = NativeInstallationRoot.Create(root, selectedNu); created = true; }
             await using var admission = await NativeInstallationRoot.AcquireAsync(root).ConfigureAwait(false);
             NativeRetirement.AssertAvailable(root, prepared.Manifest.BuildId);
@@ -48,11 +49,13 @@ public static class NativeInstallation
             }
             var version = await NativeVersionPublication.PublishAsync(prepared, FileTreeTransaction.InspectIdentity(Path.Combine(root, "versions")),
                 cancellation: cancellation, progress: progress).ConfigureAwait(false); published = version.Published;
-            await NativeInstallationSmoke.VerifyAsync(version.Package, selectedNu, nativeHost, cancellation).ConfigureAwait(false);
+            bool verifyNu = await NativeInstallationSmoke.VerifyAsync(version.Package, selectedNu, nativeHost, cancellation, requireNu)
+                .ConfigureAwait(false);
             NativeInstallationBootstrap.Ensure(root, version.Package, previous is not null, cancellation); binReady = true;
             admission.AssertCurrent();
             var control = await NativeInstallationControl.SwitchAsync(FileTreeTransaction.InspectIdentity(controlRoot), stateDirectory, version.Package,
-                previous?.Generation, cancellation, verifyBootstrap: (path, token) => NativeInstallationSmoke.VerifyBootstrapAsync(path, selectedNu, nativeHost, token)).ConfigureAwait(false);
+                previous?.Generation, cancellation, verifyBootstrap: verifyNu
+                    ? (path, token) => NativeInstallationSmoke.VerifyBootstrapAsync(path, selectedNu, nativeHost, token) : null).ConfigureAwait(false);
             result = Receipt(install ? "install" : "update", root, control, created, published);
             if (control.Applied && NativeRetirementCensus.Capture(admission.Owner, control.Current) is { } census)
                 result = result with { Diagnostics = result.Diagnostics.Add(census) };
@@ -102,10 +105,12 @@ public static class NativeInstallation
             ?? throw Error("RollbackUnavailable", "The requested previous version is not retained", buildId ?? root);
         NativeRetirement.AssertAvailable(root, selected.BuildId);
         var version = NativePackageArchive.OpenInstalled(Path.Combine(root, "versions", selected.BuildId), selected, cancellation);
-        await NativeInstallationSmoke.VerifyAsync(version, admission.Owner.NuExecutable, nativeHost, cancellation).ConfigureAwait(false);
+        bool verifyNu = await NativeInstallationSmoke.VerifyAsync(version, admission.Owner.NuExecutable, nativeHost, cancellation)
+            .ConfigureAwait(false);
         NativeInstallationBootstrap.Ensure(root, version, active: true, cancellation);
         var control = await NativeInstallationControl.SwitchAsync(FileTreeTransaction.InspectIdentity(controlRoot), stateDirectory, version,
-            previous.Generation, cancellation, verifyBootstrap: (path, token) => NativeInstallationSmoke.VerifyBootstrapAsync(path, admission.Owner.NuExecutable, nativeHost, token)).ConfigureAwait(false);
+            previous.Generation, cancellation, verifyBootstrap: verifyNu
+                ? (path, token) => NativeInstallationSmoke.VerifyBootstrapAsync(path, admission.Owner.NuExecutable, nativeHost, token) : null).ConfigureAwait(false);
         var result = Receipt("rollback", root, control, false, false);
         if (control.Applied && NativeRetirementCensus.Capture(admission.Owner, control.Current) is { } census)
             result = result with { Diagnostics = result.Diagnostics.Add(census) };

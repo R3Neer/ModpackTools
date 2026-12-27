@@ -38,7 +38,10 @@ catch (Exception error) when (error is IOException or UnauthorizedAccessExceptio
 }
 
 static bool HasInstallationRoot(string root) =>
-    File.Exists(Path.Combine(root, "installation.json")) || File.Exists(Path.Combine(root, "bin", "bootstrap.json"));
+    File.Exists(Path.Combine(root, "installation.json"))
+    || File.Exists(Path.Combine(root, "bin", "bootstrap.json"))
+    || (Directory.Exists(Path.Combine(root, "bin")) && Directory.Exists(Path.Combine(root, "versions"))
+        && Directory.Exists(Path.Combine(root, "control")) && Directory.Exists(Path.Combine(root, "pins")));
 
 async Task<int> LaunchAsync(string directory, bool delegateLauncher)
 {

@@ -51,7 +51,7 @@ public static class NativeVersionPublication
                     NativePackageArchive.CreateDirectories(stage, file.Path, directories);
                     var destinationPath = TransactionFiles.Within(stage, file.Path); owned.Add(file.Path, null);
                     string digest;
-                    using (var input = new FileStream(TransactionFiles.Within(prepared.Directory, file.Path), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+                    using (var input = TransactionFiles.OpenRead(TransactionFiles.Within(prepared.Directory, file.Path)))
                     using (var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
                         WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);

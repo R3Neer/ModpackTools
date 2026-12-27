@@ -158,7 +158,8 @@ def check_portable(args, root, environment):
     installed = setup_json(args.setup, ["install", *options, "--sha256", first["sha256"]], environment)
     require(all(installed[key] for key in ("root_created", "version_published", "control_switched", "active_ready")),
             repr(installed))
-    owner = json.loads((application / "installation.json").read_text(encoding="utf-8"))
+    owner_path = application / "installation.json"
+    owner = json.loads(owner_path.read_text(encoding="utf-8"))
     require(owner["schema_version"] == 1 and owner["nu_executable"] == "", repr(owner))
     require(Path(installed["nu_module"]).is_file(), "Optional Nu bootstrap was not preserved.")
     stable = Path(installed["launcher"])
@@ -166,6 +167,34 @@ def check_portable(args, root, environment):
     bootstrap = {path.name: digest(path) for path in stable.parent.iterdir() if path.is_file()}
     require(machine_version(stable, environment) == version, "Installed machine launcher failed.")
     human_version(stable, environment, version)
+
+    # A missing owner and bootstrap manifest must not turn a version directory
+    # into a standalone package that can run without an admission pin.
+    markers = (owner_path, stable.parent / "bootstrap.json")
+    saved = [marker.read_bytes() for marker in markers]
+    for marker in markers:
+        marker.unlink()
+    try:
+        versioned = application / "versions" / first["build_id"] / stable.name
+        lost_owner = native_process(versioned, ["--version", "--no-human"], environment, code=1)
+        require(not lost_owner.stdout and "installation.json" in lost_owner.stderr,
+                "The versioned launcher ran without installation ownership.")
+    finally:
+        for marker, original_bytes in zip(markers, saved, strict=True):
+            marker.write_bytes(original_bytes)
+
+    # Simulate an existing optional Nu whose executable has since been replaced.
+    obsolete_nu = root / ("obsolete-nu" + SUFFIX)
+    obsolete_nu.write_text("A formerly configured tool is no longer an executable.", encoding="utf-8")
+    rejected_nu_root = root / "explicit broken Nu"
+    rejected = setup_json(args.setup,
+                          ["install", "--root", rejected_nu_root, "--nu", obsolete_nu,
+                           "--package", initial, "--sha256", first["sha256"]],
+                          environment, code=1)
+    require(not rejected["root_created"] and not rejected_nu_root.exists(),
+            "Setup accepted an explicitly requested Nu whose executable is invalid.")
+    owner["nu_executable"] = str(obsolete_nu)
+    owner_path.write_text(json.dumps(owner), encoding="utf-8")
 
     assets = root / "alternate assets"
     for file in manifest["files"]:

@@ -6,7 +6,7 @@ namespace ModpackTools.Core.Distribution;
 
 internal static class NativeInstallationSmoke
 {
-    public static async Task VerifyAsync(NativePreparedPackage package, string nu, string host,
+    public static async Task<bool> VerifyAsync(NativePreparedPackage package, string nu, string host,
         CancellationToken cancellation = default, bool requireNu = false, bool verifyPortableLauncher = false)
     {
         NativePackageArchive.Verify(package, cancellation: cancellation);
@@ -36,8 +36,8 @@ internal static class NativeInstallationSmoke
         {
             nativeHuman = false;
         }
-        bool nuAvailable = nu.Length > 0 && File.Exists(nu);
-        if (!nuAvailable && (requireNu || !nativeHuman))
+        bool verifyNu = requireNu || !nativeHuman;
+        if (verifyNu && (nu.Length == 0 || !File.Exists(nu)))
             throw Error("NuRequired", "This installation requires an existing Nushell executable for the selected package", nu.Length == 0 ? package.Directory : nu);
 
         await WithPrivateContext(async (environment, config, token) =>
@@ -53,7 +53,7 @@ internal static class NativeInstallationSmoke
                     throw Error("HumanSmokeFailed", "The verified native package did not render content help on stderr", executable);
             }
 
-            if (nuAvailable)
+            if (verifyNu)
             {
                 WindowsProjectIdentity.GuardAncestors(nu);
                 var nuVersion = await NativeTool.RunAsync(nu, ["--version"], package.Directory, host,
@@ -68,6 +68,7 @@ internal static class NativeInstallationSmoke
             }
         }, cancellation).ConfigureAwait(false);
         NativePackageArchive.Verify(package, cancellation: cancellation);
+        return verifyNu;
 
         async Task VerifyRole(string executable, string flag)
         {
@@ -88,7 +89,7 @@ internal static class NativeInstallationSmoke
             var root = document.RootElement;
             return root.GetProperty("schema_version").GetInt32() == 1 && !root.GetProperty("ok").GetBoolean()
                 && root.GetProperty("command").GetString() == "--human-protocol"
-                && root.GetProperty("error").GetProperty("id").GetString() == "ModpackTools.Command.Unknown";
+                && root.GetProperty("error").GetProperty("id").GetString() == "Command.Unknown";
         }
         catch (Exception failure) when (failure is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
@@ -97,8 +98,7 @@ internal static class NativeInstallationSmoke
     }
 
     public static Task VerifyBootstrapAsync(string bootstrap, string nu, string host, CancellationToken cancellation) =>
-        nu.Length == 0 || !File.Exists(nu) ? Task.CompletedTask
-        : WithPrivateContext(async (environment, config, token) =>
+        WithPrivateContext(async (environment, config, token) =>
         {
             var script = "use " + NativeInstallationControl.NuLiteral(bootstrap) + " *; modpack content --help --ascii --color never --width 80";
             var directory = Path.GetDirectoryName(bootstrap)!;
