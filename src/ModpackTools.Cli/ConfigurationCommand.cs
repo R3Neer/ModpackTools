@@ -5,12 +5,29 @@ using ModpackTools.Core.Processes;
 
 namespace ModpackTools.Cli;
 
+internal sealed record InitialConfiguration(string Root, string? Packwiz);
+internal sealed record ConfigurationSetupEnvelope(int SchemaVersion, bool Ok, string Command, string[] Arguments,
+    InitialConfiguration Data);
+
 internal static class ConfigurationCommand
 {
     private const string Usage = "modpack config get <root|packwiz> | modpack config set <root|packwiz> <value>";
+    internal static DomainException InteractiveRequired() => new("Configuration.InteractiveRequired",
+        "config init needs an interactive terminal", "use modpack config set root <directory> and modpack config set packwiz <executable|auto>");
+
+    internal static async Task<CommandResult> InitializeAsync(InitialConfiguration request, string directory, CancellationToken token)
+    {
+        var response = CommandResult.Encode(new ConfigurationSetupEnvelope(1, true, "config", ["init"], request),
+            WireJsonContext.Default.ConfigurationSetupEnvelope, request, "Configuration");
+        await ConfigurationStore.InitializeAsync(directory, request.Root, request.Packwiz, token).ConfigureAwait(false);
+        return response;
+    }
+
     public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
     {
         if (requestedProject is not null) throw new DomainException("Option.ForbiddenCombination", "Option '--project' is not valid for this operation", "modpack config --help", target: requestedProject);
+        if (arguments.Length == 1 && arguments[0].Equals("init", StringComparison.OrdinalIgnoreCase))
+            throw InteractiveRequired();
         if (arguments.Length is < 2 or > 3) throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", Usage,
             targetData: arguments.Length == 1 ? new TextTarget(arguments[0]) : new TextListTarget(arguments));
         var verb = arguments[0]; var name = arguments[1].ToLowerInvariant();

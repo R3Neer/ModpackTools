@@ -12,6 +12,22 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
     internal async Task<CommandResult> RunAsync(CommandInvocation request)
     {
         if (request.IsHelp) return await Execute(request);
+        if (request.Command == "config" && request.Operation == "init" && request.Arguments.Length == 1
+            && request.Options.Project is null)
+            return await ConfigurationWizard.RunAsync(terminal, token);
+        try { return await RunConfiguredAsync(request); }
+        catch (DomainException error) when (error.Id == "ModpackTools.Configuration.MissingRoot"
+            && request.Command is not ("config" or "doctor") && !request.Has("--dry-run") && HumanTerminal.Interactive)
+        {
+            // MissingRoot comes from preflight, before a project is opened or changed.
+            if (!await terminal.ConfirmAsync("No project root is configured. Start setup?", true, token)) throw;
+            terminal.Show(await ConfigurationWizard.RunAsync(terminal, token));
+            return await RunConfiguredAsync(request);
+        }
+    }
+
+    private async Task<CommandResult> RunConfiguredAsync(CommandInvocation request)
+    {
         if (request.Command == "doctor" && request.Has("--fix")) return await RepairAsync(request);
         if (request.Has("--dry-run") || request.Has("--check"))
             return await Execute(request);

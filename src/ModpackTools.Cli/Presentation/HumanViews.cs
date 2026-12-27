@@ -40,6 +40,9 @@ internal static class HumanViews
             Rows(["#", "Version", "Channel", "Published", "Installed"], versions.Items.Select(item =>
                 new Row(item.Number, item.Version, item.VersionType, item.Published, item.Installed ? "yes" : "")),
                 "No compatible versions.")],
+        InitialConfiguration values => [
+            new Success("Configuration saved."), new Field("Root", Line(values.Root)), new Field("Packwiz", Line(values.Packwiz ?? "auto")),
+            new Info("Run modpack doctor to check your setup.")],
         ConfigurationPresentation setting => setting.Source is null
             ? [new Field(setting.Name, Line(setting.Value))]
             : [new Field(setting.Name, Line(setting.Value)), new Field("Source", setting.Source)],

@@ -68,6 +68,11 @@ jobs:
         run: python Tests/compatibility/test-native-filesystem.py artifacts/contracts/CoreContracts
       - name: Exercise C# presentation and JSON with no shell adapter
         run: python Tests/portable/test_presentation.py artifacts/cli/modpacktools${{ matrix.ext }}
+      - name: Install ConPTY test driver
+        if: runner.os == 'Windows'
+        run: python -m pip install pywinpty
+      - name: Verify the interactive setup wizard on a terminal
+        run: python Tests/portable/test_terminal.py artifacts/cli/modpacktools${{ matrix.ext }}
       - name: Exercise standalone, installation, update, rollback and retirement
         if: runner.os != 'Windows'
         run: python Tests/compatibility/test_portable_distribution.py --core artifacts/cli/modpacktools --launcher artifacts/launcher/modpack --setup artifacts/setup/modpacktools-setup --assets .

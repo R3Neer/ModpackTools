@@ -69,11 +69,11 @@
         },
         {
           "label": "current",
-          "description": "Show the active project for this shell session."
+          "description": "Show the project selected with MODPACKTOOLS_PROJECT."
         },
         {
           "label": "use <id>",
-          "description": "Select the active project for this shell session."
+          "description": "Validate a project ID. The imported Nu command also selects it for this session."
         },
         {
           "label": "status",
@@ -681,11 +681,16 @@
       "summary": "View or change global configuration",
       "description": "Read or change ModpackTools global configuration.",
       "usage": [
+        "modpack config init",
         "modpack config get <root|packwiz>",
         "modpack config set root <directory>",
         "modpack config set packwiz <executable|auto>"
       ],
       "items": [
+        {
+          "label": "init",
+          "description": "Review and save the project root and Packwiz path together in an interactive terminal."
+        },
         {
           "label": "root",
           "description": "Directory whose direct children contain registered modpacks."
@@ -717,9 +722,11 @@
       ],
       "notes": [],
       "examples": [
+        "modpack config init",
         "modpack config get packwiz",
         "modpack config set packwiz \"C:\\Tools\\packwiz.exe\"",
-        "modpack config set packwiz auto"
+        "modpack config set packwiz auto",
+        "modpack config set packwiz \"/opt/packwiz/bin/packwiz\""
       ]
     },
     {

@@ -11,7 +11,7 @@ namespace ModpackTools.Cli;
 // Responses carry the original observation to the human renderer. No wire reparse,
 // filesystem reread or second attempt at a committed operation is necessary.
 internal union ResultView(HelpPresentation, VersionInfo, ProjectList, SessionEnvelope, ProjectStatusData,
-    CategoryListData, PublicSearch, PublicVersionList, ConfigurationPresentation, ProjectCreationPresentation,
+    CategoryListData, PublicSearch, PublicVersionList, ConfigurationPresentation, InitialConfiguration, ProjectCreationPresentation,
     ProjectRegistrationPresentation, SelfUpdatePresentation, InventoryView, ChangesView, BuildView, DiffView, DoctorView);
 
 internal sealed record InventoryView(PublicProject Project, NumberedInventorySelection Selection, GraphReport Health);
