@@ -3,13 +3,15 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>modpacktools</AssemblyName>
     <PublishAot>true</PublishAot>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>
     <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
     <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ModpackTools.Core/ModpackTools.Core.csproj" />
+    <ProjectReference Include="../../external/R3CLI/src/R3Cli/R3Cli.csproj" AdditionalProperties="R3CliAdapterAssembly=$(AssemblyName)" />
+    <InternalsVisibleTo Include="CliContracts" />
     <EmbeddedResource Include="Help/catalogue.json" LogicalName="ModpackTools.HelpCatalogue" />
   </ItemGroup>
 </Project>

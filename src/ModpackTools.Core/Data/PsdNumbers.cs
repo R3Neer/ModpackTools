@@ -17,7 +17,11 @@ public static class PsdNumbers
         digits = digits[leading..];
         if (digits.Length == 0) return 0;
         if (digits.Length > 309) return negative ? double.NegativeInfinity : double.PositiveInfinity;
-        var value = (double)BigInteger.Parse(digits, CultureInfo.InvariantCulture);
+        // The PSD1 contract follows .NET 10's truncating BigInteger conversion.
+        // .NET 11 rounds to nearest, so retain exactly the high 53 bits first.
+        var integer = BigInteger.Parse(digits, CultureInfo.InvariantCulture);
+        var shift = Math.Max(0, (int)integer.GetBitLength() - 53);
+        var value = Math.ScaleB((double)(ulong)(integer >> shift), shift);
         return negative ? -value : value;
     }
 

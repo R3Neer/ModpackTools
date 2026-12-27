@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace ModpackTools.Cli;
 
-internal sealed partial record PresentationOptions(string[] Arguments, string? Project, bool Json, bool NoHuman)
+internal sealed partial record PresentationOptions(string[] Arguments, string? Project, bool Json, bool NoHuman, string? Colour, bool Ascii)
 {
     [GeneratedRegex("^(?:--(color|ascii|project|json|no-human)|(-p))(?:=(.*))?$", RegexOptions.CultureInvariant)]
     private static partial Regex GlobalOption();
@@ -14,6 +14,8 @@ internal sealed partial record PresentationOptions(string[] Arguments, string? P
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? project = null;
         var json = false;
+        string? colour = null;
+        var ascii = false;
         var noHuman = false;
         for (var index = 0; index < tokens.Length; index++)
         {
@@ -39,6 +41,7 @@ internal sealed partial record PresentationOptions(string[] Arguments, string? P
             {
                 if (value is not null)
                     throw new DomainException("Option.UnexpectedValue", $"Option '--{name}' does not accept a value", $"--{name}");
+                if (name == "ascii") ascii = true;
                 if (name == "json") json = true;
                 if (name == "no-human") noHuman = true;
                 continue;
@@ -57,9 +60,10 @@ internal sealed partial record PresentationOptions(string[] Arguments, string? P
             }
             else if (!new[] { "auto", "always", "never" }.Contains(value, StringComparer.OrdinalIgnoreCase))
                 throw new DomainException("Option.InvalidColor", $"Color mode '{value}' is invalid", "--color auto|always|never");
+            else colour = value.ToLowerInvariant();
         }
         if (noHuman && !json)
             throw new DomainException("Option.RequiredCombination", "Option '--no-human' requires '--json'", "--json --no-human");
-        return new(remaining.ToArray(), project, json, noHuman);
+        return new(remaining.ToArray(), project, json, noHuman, colour, ascii);
     }
 }

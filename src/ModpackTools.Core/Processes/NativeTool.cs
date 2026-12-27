@@ -7,18 +7,21 @@ namespace ModpackTools.Core.Processes;
 public sealed record NativeToolLimits(int TimeoutMilliseconds = 120000, int MaximumOutputBytes = 1024 * 1024, int CleanupMilliseconds = 10000);
 public sealed record NativeToolResult(int? ExitCode, string Stdout, string Stderr, string? FailureId = null, string? FailureMessage = null);
 
-public static class NativeTool
+public static partial class NativeTool
 {
+    /// <summary>Opts this Linux host into reaping orphaned children from its owned tool groups.</summary>
+    /// <remarks>Call in the invoking host before starting any tools. This changes Linux process-wide orphan adoption.</remarks>
+    public static bool TryEnableLinuxChildReaping() => UnixChildReaper.TryEnable();
+
     public static async Task<NativeToolResult> RunAsync(string executable, IReadOnlyList<string> arguments, string directory,
         string nativeHost, NativeToolLimits? limits = null, CancellationToken cancellation = default,
         IReadOnlyDictionary<string, string?>? environment = null)
     {
         limits ??= new(); Validate(executable, arguments, directory, limits);
-        if (!Path.IsPathFullyQualified(nativeHost) || !File.Exists(nativeHost) || !nativeHost.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        if (!IsExecutablePath(nativeHost))
             throw Error("InvalidHelper", "Native helper host must be an existing absolute executable", nativeHost);
         if (cancellation.IsCancellationRequested) throw new DomainException("Core.OperationCancelled", "Native tool execution was cancelled", "retry when ready", "OperationStopped");
         var payload = Payload(executable, arguments, directory, limits.MaximumOutputBytes);
-        using var job = new WindowsToolJob();
         using var process = new WindowsProcess
         {
             StartInfo = new(nativeHost)
@@ -39,6 +42,10 @@ public static class NativeTool
                 if (pair.Value is null) process.StartInfo.Environment.Remove(pair.Key);
                 else process.StartInfo.Environment[pair.Key] = pair.Value;
             }
+        if (!OperatingSystem.IsWindows())
+            return await RunUnixAsync(process, payload, executable, directory, limits, cancellation).ConfigureAwait(false);
+
+        using var job = new WindowsToolJob();
         var started = false; var assigned = false; DomainException? failure = null; DomainException? drainFailure = null; NativeToolResult? result = null;
         using var deadline = new CancellationTokenSource(limits.TimeoutMilliseconds);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
@@ -60,15 +67,7 @@ public static class NativeTool
             if (process.ExitCode != 0 || stderr.Result.Length != 0) throw Error("InvalidHelperResult", "Native helper failed outside its private result protocol", nativeHost,
                 Encoding.UTF8.GetString(stderr.Result));
             result = ReadResult(stdout.Result);
-            if (result.FailureId is { } id)
-            {
-                var childFailure = Error(id["ModpackTools.Build.".Length..], "Native tool execution failed", executable, result.FailureMessage,
-                    id.EndsWith("OutputLimit", StringComparison.Ordinal) ? "LimitsExceeded" : "OperationStopped");
-                if (id == "ModpackTools.Build.ProcessOwnershipUncertain") childFailure.Data["ModpackTools.RetainStage"] = true;
-                throw childFailure;
-            }
-            if (result.ExitCode != 0) throw Error("ProcessFailed", $"Native tool exited with code {result.ExitCode}", executable,
-                result.Stdout + result.Stderr, "OperationStopped");
+            CheckResult(result, executable);
         }
         catch (OperationCanceledException)
         {
@@ -120,12 +119,29 @@ public static class NativeTool
     {
         if (limits.TimeoutMilliseconds is <= 0 or > 3600000 || limits.MaximumOutputBytes is <= 0 or > 8 * 1024 * 1024 || limits.CleanupMilliseconds is <= 0 or > 60000)
             throw Error("InvalidProcessPolicy", "Native tool limits are invalid");
-        if (!Path.IsPathFullyQualified(executable) || !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(executable))
+        if (!IsExecutablePath(executable))
             throw Error("CommandNotFound", "Native executable is not available", executable, category: "ObjectNotFound");
         if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory)) throw Error("InvalidWorkingDirectory", "Tool working directory is unavailable", directory);
         if (arguments.Count > 1024 || arguments.Any(value => value is null || value.IndexOf('\0') >= 0) || arguments.Sum(value => (long)value.Length) > 256 * 1024)
             throw Error("InvalidArguments", "Tool arguments exceed their supported quota");
     }
+
+    private static bool IsExecutablePath(string path) => Path.IsPathFullyQualified(path) && HostPlatform.IsExecutable(path)
+        && (!OperatingSystem.IsWindows() || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+
+    private static void CheckResult(NativeToolResult result, string executable)
+    {
+        if (result.FailureId is { } id)
+        {
+            var failure = Error(id["ModpackTools.Build.".Length..], "Native tool execution failed", executable, result.FailureMessage,
+                id.EndsWith("OutputLimit", StringComparison.Ordinal) ? "LimitsExceeded" : "OperationStopped");
+            if (id == "ModpackTools.Build.ProcessOwnershipUncertain") failure.Data["ModpackTools.RetainStage"] = true;
+            throw failure;
+        }
+        if (result.ExitCode != 0) throw Error("ProcessFailed", $"Native tool exited with code {result.ExitCode}", executable,
+            result.Stdout + result.Stderr, "OperationStopped");
+    }
+
     internal static async Task<byte[]> ReadBoundedAsync(Stream stream, int maximum, CancellationToken cancellation)
     {
         using var result = new MemoryStream(); var buffer = new byte[8192]; int read;

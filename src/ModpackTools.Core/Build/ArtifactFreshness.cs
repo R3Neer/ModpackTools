@@ -35,12 +35,14 @@ public static class ArtifactFreshness
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            using var identity = WindowsProjectIdentity.Open(project.Root);
-            try { baseline = ProjectDiff.Latest(project, project, cancellation); }
+            using var identity = DirectoryIdentity.Open(project.Root);
+            try { baseline = ProjectDiff.Latest(project, cancellation); }
             catch (DomainException error) when (error.Id == "ModpackTools.Diff.BaselineNotFound") { return new("missing", "", null, Empty, ""); }
             var config = MutationConfiguration.Resolve(project, configurationDirectory);
             var directory = TransactionFiles.Within(config, "native-build-health/v2");
-            var cachePath = TransactionFiles.Within(directory, TextHash.Compute(identity.Value.CanonicalRoot.ToLowerInvariant()) + ".json");
+            var root = identity.Value.CanonicalRoot;
+            var cacheKey = OperatingSystem.IsWindows() ? root.ToLowerInvariant() : root;
+            var cachePath = TransactionFiles.Within(directory, TextHash.Compute(cacheKey) + ".json");
             var before = Fingerprint();
             var cached = ReadCache();
             if (cached is not null)
@@ -50,7 +52,7 @@ public static class ArtifactFreshness
             var baselineDocument = MrpackSnapshot.ReadDocument(baseline.FullName, limits.Build?.Archive, cancellation);
             var observed = await ProjectDiff.CompareAsync(project, config, stateDirectory, resolvePackwiz, nativeHost, limits.Build, cancellation).ConfigureAwait(false);
             if (!observed.Diagnostics.IsEmpty) return Unknown(string.Join("; ", observed.Diagnostics.Select(item => item.Message)));
-            if (!StringComparer.OrdinalIgnoreCase.Equals(observed.Result.BaselinePath, baseline.FullName) || observed.Result.BaselineUtc != baseline.LastWriteTimeUtc)
+            if (!string.Equals(observed.Result.BaselinePath, baseline.FullName, HostPlatform.PathComparison) || observed.Result.BaselineUtc != baseline.LastWriteTimeUtc)
                 return Unknown("The selected build changed during artifact verification");
             var currentDocument = observed.Result.CurrentArtifact ?? throw new InvalidOperationException("Validated comparison did not retain its owned document.");
             var comparison = MrpackSnapshot.Compare(Records(baselineDocument), Records(currentDocument), cancellation: cancellation);
@@ -60,17 +62,17 @@ public static class ArtifactFreshness
                 writer => JsonSerializer.Serialize(writer, new ArtifactFreshnessCache(2, before, result), ArtifactFreshnessJsonContext.Default.ArtifactFreshnessCache),
                 () => new DomainException("Build.FreshnessCacheLimit", "Artifact freshness cache exceeds its byte quota", "increase the bounded cache quota", "LimitsExceeded", cachePath),
                 details => new DomainException("Build.FreshnessCacheWriteFailed", "Artifact freshness cache could not be written", "check configuration-directory permissions", "WriteError", cachePath, details: details),
-                beforeCommit: () => { WindowsProjectIdentity.GuardAncestors(cachePath); AssertUnchanged(); });
+                beforeCommit: () => { DirectoryIdentity.GuardAncestors(cachePath); AssertUnchanged(); });
             return result;
 
             string Fingerprint()
             {
                 cancellation.ThrowIfCancellationRequested(); identity.AssertCurrent();
-                var latest = ProjectDiff.Latest(project, project, cancellation);
+                var latest = ProjectDiff.Latest(project, cancellation);
                 var source = SourceFingerprint.All(SourceTree.ReadForHealth(project.Root, limits.Sources, cancellation));
                 var hash = TransactionFiles.Hash(latest.FullName, limits.MaximumArtifactBytes, cancellation)
                     ?? throw new DomainException("Build.ArtifactChanged", "The selected build disappeared", "retry artifact verification", "InvalidOperation");
-                return TextHash.Compute(identity.Value.FileIdentity + "|" + source + "|" + latest.Name + "|" + latest.LastWriteTimeUtc.ToString("O", CultureInfo.InvariantCulture) + "|" + hash + "|artifact-validator=2");
+                return TextHash.Compute(identity.Value.FileIdentity + "|" + source + "|" + latest.Name + "|" + latest.LastWriteTimeUtc.ToString("O", CultureInfo.InvariantCulture) + "|" + hash + "|artifact-validator=3");
             }
             void AssertUnchanged()
             {
@@ -81,13 +83,13 @@ public static class ArtifactFreshness
                 if (!File.Exists(cachePath)) return null;
                 try
                 {
-                    WindowsProjectIdentity.GuardAncestors(cachePath);
-                    using var file = new FileStream(cachePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumCacheBytes, cachePath);
+                    DirectoryIdentity.GuardAncestors(cachePath);
+                    using var file = TransactionFiles.OpenRead(cachePath);
+                    DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, limits.MaximumCacheBytes, cachePath);
                     if (file.Length > limits.MaximumCacheBytes) return null;
                     var cache = JsonSerializer.Deserialize(file, ArtifactFreshnessJsonContext.Default.ArtifactFreshnessCache);
                     if (cache is not { SchemaVersion: 2, Status: { } status } || cache.Fingerprint != before || status.State is not ("current" or "stale")
-                        || !StringComparer.OrdinalIgnoreCase.Equals(status.Path, baseline.FullName) || status.BuiltUtc != baseline.LastWriteTimeUtc || status.Error != "" || status.Comparison is not { } comparison
+                        || !string.Equals(status.Path, baseline.FullName, HostPlatform.PathComparison) || status.BuiltUtc != baseline.LastWriteTimeUtc || status.Error != "" || status.Comparison is not { } comparison
                         || comparison.Added.IsDefault || comparison.Removed.IsDefault || comparison.Changed.IsDefault
                         || (status.State == "current") != (comparison.Total == 0)) return null;
                     if (comparison.Added.Any(Invalid) || comparison.Removed.Any(Invalid) || comparison.Changed.Any(item => item is null || item.Key is null || item.Kind is null || item.Path is null || item.Before is null || item.After is null)) return null;

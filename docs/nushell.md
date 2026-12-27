@@ -1,14 +1,21 @@
 # Nushell usage
 
-Requires Nushell 0.116.1 or newer and a complete native Windows x64 package.
-Use the native setup executable with an explicit application root, Nu executable,
-archive and trusted SHA256; see the README. It does not edit profiles or plugins.
+The [native launcher](../README.md#installation) runs independently of Nu.
+For structured pipelines and session selection, import the optional module
+from the complete native package for Windows x64, Linux x64 or macOS arm64.
+The integration tests use Nushell 0.116.1. Pass `--nu <executable>` during
+managed installation to check the adapter before activation. Setup leaves
+profiles and plugins unchanged.
 
-Add the generated control import to your Nu configuration:
+Add the generated control import to your Nu configuration using your actual path.
 
 ```nu
 use 'D:/Minecraft/Tools/ModpackTools-App/control/Nushell/modpack.nu' *
 ```
+
+For a standalone package, import `Nushell/modpack.nu` directly from its root.
+Use `^modpack config init` to invoke the interactive native setup through PATH.
+The imported command supports `config set` for noninteractive configuration.
 
 Open a fresh session after installation, update or rollback. Each import binds a
 coherent module/executable pair. Existing sessions keep their imported version;
@@ -62,7 +69,8 @@ Use `--dry-run` where supported to preview without applying project changes.
 
 ## Executable resolution
 
-A package module locates `modpacktools.exe` beside its `Nushell` directory.
+A package module locates `modpacktools` (`modpacktools.exe` on Windows)
+beside its `Nushell` directory.
 `MODPACKTOOLS_CORE_PATH` is an optional development override, not an installation
 requirement. Missing files and invalid overrides fail explicitly. The generated
 installed control module chooses its version automatically; keep that import.

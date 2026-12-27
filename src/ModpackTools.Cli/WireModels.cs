@@ -53,8 +53,38 @@ internal sealed record PublicTransactionChange(string Action, string Path, strin
 internal sealed record PublicTransactionDiagnostic(string Code, string Path, string Message);
 internal sealed record PublicTransaction(bool Applied, bool DryRun, bool Preview, int ChangeCount, PublicTransactionChange[] Changes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicTransactionDiagnostic[]? Diagnostics = null);
-internal sealed record PublicInventoryItem(int? Number, string Id, string? Name, string? Type, string? Side, string Source, string? Filename,
-    string? Category, bool Pinned, string State, int? Priority, string? VersionId, string? ProjectId = null, string? Slug = null);
+internal readonly record struct PublicInventoryItem(int? Number, string Id, string? Name, string? Type, string? Side, string Source, string? Filename,
+    string? Category, bool Pinned, string State, int? Priority, string? VersionId, string? ProjectId = null, string? Slug = null)
+{
+    internal static string TypeName(ContentKind kind) => kind switch
+    {
+        ContentKind.Mod => "mod",
+        ContentKind.ResourcePack => "resourcepack",
+        ContentKind.ShaderPack => "shaderpack",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    // The existing build presentation retains empty names. Inventory and resource
+    // projections encode them as null. Keep this distinction at the wire boundary.
+    internal static PublicInventoryItem From(InventoryItem item, string state = "", int? number = null,
+        bool keepEmptyName = false) => new(number, item.Id, item.Name.Length == 0 && !keepEmptyName ? null : item.Name,
+        TypeName(item.Kind), item.Side, item.Source.ToString().ToLowerInvariant(), item.Filename, item.Category,
+        item.Pinned ?? false, state, null, item.VersionId);
+
+    internal static PublicInventoryItem From(ActiveResource item, int? number = null) =>
+        new(number, item.Id, item.Name.Length == 0 ? null : item.Name, "resourcepack", null,
+            item.Source.ToString().ToLowerInvariant(), item.Filename, null, false, "active", item.Priority, null);
+
+    internal static PublicInventoryItem[] Resources(ResourcePackView view)
+    {
+        var rows = new PublicInventoryItem[view.Active.Length + view.Inactive.Length];
+        int index = 0;
+        foreach (var item in view.Active) rows[index++] = From(item);
+        foreach (var item in view.Inactive) rows[index++] = From(item, "inactive");
+        return rows;
+    }
+}
+
 internal sealed record TransactionData(PublicTransaction Transaction,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicInventoryItem[]? ResourcePacks = null);
 internal sealed record TransactionEnvelope(int SchemaVersion, bool Ok, string Command, string[] Arguments, TransactionData Data,
@@ -87,8 +117,10 @@ internal sealed record Failure(string Id, string Message, string Category, JsonE
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(EmptySuccessEnvelope))]
 [JsonSerializable(typeof(SelfUpdateEnvelope))]
+[JsonSerializable(typeof(HelpSource))]
 [JsonSerializable(typeof(HelpEnvelope))]
 [JsonSerializable(typeof(ConfigurationEnvelope))]
+[JsonSerializable(typeof(ConfigurationSetupEnvelope))]
 [JsonSerializable(typeof(ProjectCreationEnvelope))]
 [JsonSerializable(typeof(ProjectRegistrationEnvelope))]
 [JsonSerializable(typeof(BuildPresentation))]

@@ -15,15 +15,14 @@ Minecraft Java modpack managed with [Packwiz](https://packwiz.infra.link/) and M
 ```text
 modpack --help
 modpack --version
-modpack doctor
-modpack project use {2}
-modpack project status
-modpack content list
-modpack diff
-modpack build
+modpack -p {2} doctor
+modpack -p {2} project status
+modpack -p {2} content list
+modpack -p {2} build
+modpack -p {2} diff
 ```
 
-`modpack project use` selects this project only for the current shell session. Global `--project <id>` or `-p <id>` selects one project for a single command and is accepted in any position, for example `modpack -p {2} diff`.
+Use `modpack config init` to configure the directory containing this project. Select it with `--project {2}` or `-p {2}` for a single command. For the remaining examples, set `MODPACKTOOLS_PROJECT` to `{2}` in your shell or add `-p {2}` to each command. The optional imported Nushell command also supports `modpack project use {2}` for session selection.
 
 Run `modpack <command> --help` for concise command documentation. For example, `modpack content --help` explains inventory filters, searches, and numbered references.
 

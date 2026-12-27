@@ -49,13 +49,13 @@ public static class LocalZipReader
         var result = ImmutableArray.CreateBuilder<LocalContentItem>();
         foreach (var (directory, kind) in locations)
         {
-            var path = Path.Combine(project.Root, directory);
-            if (!System.IO.Directory.Exists(path)) continue;
-            var known = knownItems.Where(item => item.Kind == kind).Select(item => item.Filename)
-                .OfType<string>().ToHashSet(StringComparer.InvariantCultureIgnoreCase);
-            foreach (var file in ContentFiles.InDirectory(new(path), "*.zip", budget.File))
+            var folder = new DirectoryInfo(Path.Combine(project.Root, directory));
+            if (!folder.Exists) continue;
+            var known = new ManagedArtifactPaths(knownItems.Where(item => item.Kind == kind).Select(item => item.Filename)
+                .OfType<string>().Where(name => Path.GetFileName(name) == name).Select(name => Path.Combine(folder.FullName, name)));
+            foreach (var file in ContentFiles.InDirectory(folder, "*.zip", budget.File))
             {
-                if (known.Contains(file.Name)) continue;
+                if (known.Contains(file.FullName)) continue;
                 result.Add(new("local:" + directory + "/" + file.Name.ToLowerInvariant(), kind,
                     Path.GetFileNameWithoutExtension(file.Name), file.Name, kind == ContentKind.ResourcePack ? "client" : "unknown"));
             }

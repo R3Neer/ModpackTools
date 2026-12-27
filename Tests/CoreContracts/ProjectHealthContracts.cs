@@ -54,6 +54,17 @@ internal static class ProjectHealthContracts
             Cache("version/v2", Version("v2", "p2"));
             try { await Observe(new(Models: new(MaximumVersions: 1))); throw new InvalidOperationException("Expected aggregate provider version limit."); }
             catch (DomainException error) { Assert(error.Id == "ModpackTools.Metadata.ProviderModelLimit", "aggregate model limit before second retained version"); }
+            var caseSibling = Path.Combine(directory, "PACK");
+            if (!OperatingSystem.IsWindows() && !Directory.Exists(caseSibling))
+            {
+                var outside = Path.Combine(caseSibling, "mods", "missing.jar");
+                var quoted = outside.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+                Write(Path.Combine(root, "mods", "case-boundary.pw.toml"),
+                    $"name=\"Case boundary\"\nfilename=\"{quoted}\"\n[download]\nhash-format=\"sha512\"\nhash=\"{hash}\"\n");
+                var node = (await Observe()).Nodes.Single(candidate => candidate.Item.Name == "Case boundary");
+                Assert(node.Graph.Warnings.Any(warning => warning.Contains("escapes the project", StringComparison.Ordinal)),
+                    "a differently capitalized sibling is outside the physical metadata directory");
+            }
             using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
             try { await ProjectHealth.ReadAsync(ProjectReader.Read(root), config, now, cancellation: cancellation.Token); throw new InvalidOperationException("Expected cancellation."); }
             catch (DomainException error) { Assert(error.Id == "ModpackTools.Core.OperationCancelled", "cancellation stays domain failure"); }

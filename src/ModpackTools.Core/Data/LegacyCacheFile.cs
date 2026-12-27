@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using ModpackTools.Core.Transactions;
 
 namespace ModpackTools.Core.Data;
 
@@ -15,9 +16,11 @@ internal static class LegacyCacheFile
         try
         {
             FileStream file;
-            try { file = File.OpenRead(path); }
+            try { file = OperatingSystem.IsWindows() ? File.OpenRead(path) : TransactionFiles.OpenRead(path); }
             catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException) { return null; }
             catch (UnauthorizedAccessException) when (Directory.Exists(path)) { return null; }
+            catch (DomainException) when (Directory.Exists(path)) { return null; }
+            catch (DomainException error) { throw invalid(path, error.Message); }
             using (file)
             using (var bounded = new CacheInput(file, limits.MaximumBytes))
             using (var reader = new StreamReader(bounded, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 8192, leaveOpen: true))

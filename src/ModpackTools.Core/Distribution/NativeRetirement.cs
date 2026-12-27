@@ -23,11 +23,11 @@ public static class NativeRetirement
         CancellationToken cancellation = default, Action<NativePackageProgress>? progress = null)
     {
         root = FileTreeTransaction.CanonicalFutureDirectory(root); stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-        if (root.Equals(stateDirectory, StringComparison.OrdinalIgnoreCase) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
+        if (root.Equals(stateDirectory, HostPlatform.PathComparison) || TransactionFiles.IsBelow(root, stateDirectory) || TransactionFiles.IsBelow(stateDirectory, root))
             throw Error("UnsafeState", "Application and recovery-state directories must be separate trees", stateDirectory);
         await using var admission = await NativeInstallationRoot.AcquireAsync(root).ConfigureAwait(false);
-        using var versionsOwner = WindowsProjectIdentity.Open(Path.Combine(root, "versions")); versionsOwner.AssertDefaultStreamOnly();
-        using var pinsOwner = WindowsProjectIdentity.Open(Path.Combine(root, "pins")); pinsOwner.AssertDefaultStreamOnly();
+        using var versionsOwner = DirectoryIdentity.Open(Path.Combine(root, "versions")); versionsOwner.AssertDefaultStreamOnly();
+        using var pinsOwner = DirectoryIdentity.Open(Path.Combine(root, "pins")); pinsOwner.AssertDefaultStreamOnly();
         var control = NativeInstallationControl.Read(Path.Combine(root, "control")) ?? throw Error("NotReady", "Installation has no active version", root);
         var results = ImmutableArray.CreateBuilder<NativeRetirementItem>();
         // A bounded fixed list prevents newly discovered names from becoming deletion authority.
@@ -45,10 +45,10 @@ public static class NativeRetirement
                 if (build == control.Current.BuildId) throw Error("ActiveVersion", "The active version cannot be retired", directory);
                 var reason = NativeRetirementCensus.DeferredReason(admission.Owner, control);
                 if (reason is not null) { results.Add(new(build, "deferred", directory, reason)); continue; }
-                var pinPath = Path.Combine(root, "pins", build + ".lease"); WindowsProjectIdentity.GuardAncestors(pinPath);
+                var pinPath = Path.Combine(root, "pins", build + ".lease"); DirectoryIdentity.GuardAncestors(pinPath);
                 // Admission excludes new pins; exclusive access excludes already admitted children.
                 using var pin = new FileStream(pinPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                WindowsProjectIdentity.AssertStreamBytes(pin.SafeFileHandle, 0, pinPath, defaultStreamOnly: true);
+                DirectoryIdentity.AssertStreamBytes(pin.SafeFileHandle, 0, pinPath, defaultStreamOnly: true);
                 if (pin.Length != 0) throw Error("InvalidPin", "Version pin contains unexpected data", pinPath);
                 var journalPath = JournalPath(root, build); NativeRetirementJournal journal;
                 if (File.Exists(journalPath)) journal = ReadJournal(journalPath, admission.Owner, build);
@@ -59,7 +59,7 @@ public static class NativeRetirement
                     var children = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var file in package.Files)
                         for (var slash = file.Path.IndexOf('/'); slash >= 0; slash = file.Path.IndexOf('/', slash + 1)) children.Add(file.Path[..slash]);
-                    var identities = children.Order(StringComparer.Ordinal).Select(relative => WindowsProjectIdentity.Inspect(Path.Combine(directory, relative))).ToImmutableArray();
+                    var identities = children.Order(StringComparer.Ordinal).Select(relative => DirectoryIdentity.Inspect(Path.Combine(directory, relative))).ToImmutableArray();
                     journal = new(1, admission.Owner.InstallId, admission.Owner.Root.FileIdentity, control.Generation, reference,
                         ".retiring-" + Guid.NewGuid().ToString("N"), "prepared", Convert.ToBase64String(package.Manifest.ToBytes()), identities);
                     // Check open images/handles before making retirement durable.
@@ -82,14 +82,14 @@ public static class NativeRetirement
                 }
                 if (Directory.Exists(retired))
                 {
-                    using var protectedRetirement = WindowsProjectIdentity.Open(retired);
+                    using var protectedRetirement = DirectoryIdentity.Open(retired);
                     if (protectedRetirement.Value.FileIdentity != journal.Version.FileIdentity) throw Error("RetirementChanged", "Retirement identity changed", retired);
                     var files = VerifyRemaining(retired, journal, original: false, cancellation);
                     var lengths = files.ToDictionary(path => path, path => new FileInfo(path).Length, StringComparer.Ordinal);
                     var totalBytes = lengths.Values.Sum(); long completedBytes = 0; var completedFiles = 0;
                     foreach (var file in files.OrderBy(path => Path.GetFileName(path) == "package.json" ? 1 : 0))
                     {
-                        cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(file); File.Delete(file);
+                        cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(file); File.Delete(file);
                         completedBytes += lengths[file]; completedFiles++;
                         progress?.Invoke(new("retire", file, completedBytes, totalBytes, completedFiles, files.Count));
                     }
@@ -166,30 +166,30 @@ public static class NativeRetirement
 
     private static List<string> VerifyRemaining(string directory, NativeRetirementJournal journal, bool original, CancellationToken cancellation)
     {
-        using var root = WindowsProjectIdentity.Open(directory); root.AssertDefaultStreamOnly();
+        using var root = DirectoryIdentity.Open(directory); root.AssertDefaultStreamOnly();
         if (root.Value.FileIdentity != journal.Version.FileIdentity) throw Error("RetirementChanged", "Retiring version directory identity changed", directory);
         var manifest = NativePackageManifest.Read(Convert.FromBase64String(journal.Manifest)); var bytes = manifest.ToBytes();
         var known = manifest.Files.Append(new NativePackageFile("package.json", bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)))).ToDictionary(value => value.Path, StringComparer.Ordinal);
         var originalRoot = Path.Combine(Path.GetDirectoryName(directory)!, journal.Version.BuildId);
-        var directories = journal.Directories.ToDictionary(value => Path.GetRelativePath(originalRoot, value.CanonicalRoot).Replace('\\', '/'), StringComparer.Ordinal);
+        var directories = journal.Directories.ToDictionary(value => Path.GetRelativePath(originalRoot, value.CanonicalRoot).Replace(Path.DirectorySeparatorChar, '/'), StringComparer.Ordinal);
         var files = new List<string>(); var seenDirectories = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Stack<string>(); pending.Push(directory);
         while (pending.TryPop(out var current))
         {
-            using var identity = WindowsProjectIdentity.Open(current); identity.AssertDefaultStreamOnly();
+            using var identity = DirectoryIdentity.Open(current); identity.AssertDefaultStreamOnly();
             foreach (var path in Directory.EnumerateFileSystemEntries(current))
             {
-                cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
-                var relative = Path.GetRelativePath(directory, path).Replace('\\', '/');
+                cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(path);
+                var relative = Path.GetRelativePath(directory, path).Replace(Path.DirectorySeparatorChar, '/');
                 if (Directory.Exists(path))
                 {
-                    if (!directories.TryGetValue(relative, out var child) || WindowsProjectIdentity.Inspect(path).FileIdentity != child.FileIdentity)
+                    if (!directories.TryGetValue(relative, out var child) || DirectoryIdentity.Inspect(path).FileIdentity != child.FileIdentity)
                         throw Error("RetirementChanged", "Retiring version contains an unknown or replaced directory", path);
                     seenDirectories.Add(relative); pending.Push(path); continue;
                 }
                 if (!known.Remove(relative, out var file)) throw Error("RetirementChanged", "Retiring version contains an unknown file", path);
                 using var input = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, path, defaultStreamOnly: true);
+                DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, path, defaultStreamOnly: true);
                 if (input.Length != file.Length || NativePackageArchive.Copy(input, Stream.Null, file.Length, cancellation) != file.Sha256)
                     throw Error("RetirementChanged", "Retiring version file changed", path);
                 files.Add(path);

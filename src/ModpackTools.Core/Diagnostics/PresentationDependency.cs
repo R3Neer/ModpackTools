@@ -8,13 +8,19 @@ public static class PresentationDependency
     public const string Revision = "18df65b7eff51bc0c893ec687161654ea378ee7f";
     public static DoctorCheck Read(string applicationDirectory, CancellationToken cancellation = default)
     {
+        // The native CLI always includes the C# presenter. Only installations
+        // carrying the optional Nu adapter also need its separate resources.
+        cancellation.ThrowIfCancellationRequested();
+        if (!Directory.Exists(Path.Combine(applicationDirectory, "Nushell"))
+            && !Directory.Exists(Path.Combine(applicationDirectory, "presentation")))
+            return new("SYSTEM", "pass", "R3CLI", "Built-in C# presentation", applicationDirectory, []);
         var path = Path.Combine(applicationDirectory, "presentation", "r3cli", "manifest.json");
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(path);
             if (!File.Exists(path)) return new("SYSTEM", "fail", "R3CLI", "Unavailable", "Native presentation manifest is missing: " + path, []);
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            WindowsProjectIdentity.AssertStreamBytes(file.SafeFileHandle, 256 * 1024, path);
+            using var file = TransactionFiles.OpenRead(path);
+            DirectoryIdentity.AssertStreamBytes(file.SafeFileHandle, 256 * 1024, path);
             if (file.Length > 256 * 1024) throw new FormatException("Presentation manifest exceeds its byte quota.");
             using var document = JsonDocument.Parse(file, new() { MaxDepth = 16 }); var manifest = document.RootElement;
             if (manifest.GetProperty("schema_version").GetInt32() != 1 || manifest.GetProperty("revision").GetString() != Revision) throw new FormatException("Presentation revision is not supported.");
@@ -32,7 +38,7 @@ public static class PresentationDependency
                 license |= Path.GetFileName(entry.Name).Equals("LICENSE", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(entry.Name).Equals("LICENSE.txt", StringComparison.OrdinalIgnoreCase);
             }
             if (!module || !resources || !license) throw new FormatException("Presentation module, resources and license must all be packaged.");
-            return new("SYSTEM", "pass", "R3CLI", version + " (" + Revision + ")", path, []);
+            return new("SYSTEM", "pass", "R3CLI", "Built-in C# presentation", $"Optional Nushell adapter {version} ({Revision}) · {path}", []);
         }
         catch (DomainException error) { return new("SYSTEM", "fail", "R3CLI", "Unavailable", error.Message, []); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)

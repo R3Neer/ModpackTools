@@ -1,6 +1,5 @@
 {
   "product": "MODPACKTOOLS",
-  "version": "5.0.0",
   "description": "Manage, inspect, update, and build Packwiz modpacks.",
   "invocation": "modpack",
   "groups": [
@@ -13,40 +12,40 @@
     "modpack <command> --help",
     "modpack --version"
   ],
-  "global-items": [
-    {
+  "global-items": {
+    "help": {
       "label": "-h, --help",
       "description": "Show top-level or command help."
     },
-    {
+    "version": {
       "label": "-V, --version",
       "description": "Print the loaded local version without network access."
     },
-    {
+    "project": {
       "label": "-p, --project <id>",
-      "description": "Use this project instead of the active project; accepted in any position."
+      "description": "Select a project for one command. Accepted before or after the command."
     },
-    {
+    "color": {
       "label": "--color auto|always|never",
-      "description": "Control color; auto follows terminal detection and NO_COLOR."
+      "description": "Choose color output. Auto follows terminal detection and NO_COLOR."
     },
-    {
+    "ascii": {
       "label": "--ascii",
       "description": "Use ASCII symbols for presentation."
     },
-    {
+    "json": {
       "label": "--json",
-      "description": "Emit a schema-versioned JSON envelope on stdout in addition to human presentation."
+      "description": "Also write the protocol 1 JSON result to stdout."
     },
-    {
+    "no-human": {
       "label": "--no-human",
-      "description": "Suppress human presentation when --json is enabled. Requires --json."
+      "description": "Use JSON alone with modpack. When calling modpacktools directly, pair this with --json."
     }
-  ],
+  },
   "notes": [
     "Run modpack <command> --help for operations and examples.",
-    "Options use exact names; command prefixes are not accepted.",
-    "The Nushell adapter enables --json automatically and returns parsed structured values."
+    "Use exact option names. Prefixes are not accepted.",
+    "The native launcher displays results on stderr. Use modpack --no-human for JSON on stdout."
   ],
   "commands": [
     {
@@ -54,14 +53,6 @@
       "group": "PROJECTS",
       "summary": "Manage projects",
       "description": "List, select, inspect, create, or register Packwiz projects.",
-      "usage": [
-        "modpack project list",
-        "modpack project current",
-        "modpack project use <id>",
-        "modpack project status",
-        "modpack project create <id> --name <name> --minecraft <version> --loader <loader> [options]",
-        "modpack project register <id> [--path <directory>] [options]"
-      ],
       "items": [
         {
           "label": "list",
@@ -69,11 +60,11 @@
         },
         {
           "label": "current",
-          "description": "Show the active project for this shell session."
+          "description": "Show the project selected with MODPACKTOOLS_PROJECT."
         },
         {
           "label": "use <id>",
-          "description": "Select the active project for this shell session."
+          "description": "Validate a project ID. The imported Nu command also selects it for this session."
         },
         {
           "label": "status",
@@ -122,30 +113,6 @@
         {
           "label": "--output-name <file>",
           "description": "MRPack build filename for register."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -163,16 +130,6 @@
       "group": "CONTENT",
       "summary": "Manage installed and available content",
       "description": "List, search, add, remove, version, update, pin, or unpin mods, resource packs, and shaders.",
-      "usage": [
-        "modpack content list [filters]",
-        "modpack content search <query> [options]",
-        "modpack content add <selector...> [options]",
-        "modpack content remove <selector...> [options]",
-        "modpack content versions <selector>",
-        "modpack content update <selector...> [options]",
-        "modpack content update --all [options]",
-        "modpack content pin|unpin <selector...> [options]"
-      ],
       "items": [
         {
           "label": "list",
@@ -269,30 +226,6 @@
         {
           "label": "-y, --yes",
           "description": "Apply a displayed removal plan without confirmation."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -314,13 +247,6 @@
       "group": "CONTENT",
       "summary": "Manage editorial categories",
       "description": "Define categories and assign or clear mod classifications.",
-      "usage": [
-        "modpack category list",
-        "modpack category create <id> [--name <name>] [--order <n>]",
-        "modpack category remove <category...> [--clear-assignments]",
-        "modpack category assign <category> <mod...>",
-        "modpack category clear <mod...>"
-      ],
       "items": [
         {
           "label": "list",
@@ -357,30 +283,6 @@
         {
           "label": "-n, --dry-run",
           "description": "Preview assign, clear, or remove without applying changes."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -399,11 +301,6 @@
       "group": "CONTENT",
       "summary": "Manage resource-pack activation",
       "description": "Enable, move, or disable installed resource packs through Default Options.",
-      "usage": [
-        "modpack resource-pack enable <selector...> --position <n> [options]",
-        "modpack resource-pack move <selector...> --position <n> [options]",
-        "modpack resource-pack disable <selector...> [options]"
-      ],
       "items": [
         {
           "label": "<selector...>",
@@ -416,30 +313,6 @@
         {
           "label": "-n, --dry-run",
           "description": "Prepare and validate without applying changes."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -457,9 +330,6 @@
       "group": "CONTENT",
       "summary": "Manage mod-specific metadata",
       "description": "Change metadata that applies only to installed mods.",
-      "usage": [
-        "modpack mod set-side <client|host|both> <selector...> [options]"
-      ],
       "items": [
         {
           "label": "set-side <side> <selector...>",
@@ -468,30 +338,6 @@
         {
           "label": "-n, --dry-run",
           "description": "Prepare and validate without applying changes."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -507,9 +353,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Generate an MRPack",
       "description": "Refresh project metadata and export a verified Modrinth .mrpack into dist/.",
-      "usage": [
-        "modpack build [options]"
-      ],
       "items": [
         {
           "label": "--no-refresh",
@@ -534,30 +377,6 @@
         {
           "label": "-n, --dry-run",
           "description": "Validate an export without replacing the latest build."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -573,35 +392,7 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Compare with the latest build",
       "description": "Compare the current project with its newest .mrpack in dist/.",
-      "usage": [
-        "modpack diff"
-      ],
-      "items": [
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
-        }
-      ],
+      "items": [],
       "notes": [],
       "examples": [
         "modpack diff",
@@ -613,9 +404,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Check and repair the environment",
       "description": "Check the environment and selected project; --fix previews safe repairs.",
-      "usage": [
-        "modpack doctor [options]"
-      ],
       "items": [
         {
           "label": "--fix",
@@ -640,30 +428,6 @@
         {
           "label": "-n, --dry-run",
           "description": "Preview repairs without applying changes."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "-p, --project <id>",
-          "description": "Use this project for project-bound operations."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
@@ -680,12 +444,11 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "View or change global configuration",
       "description": "Read or change ModpackTools global configuration.",
-      "usage": [
-        "modpack config get <root|packwiz>",
-        "modpack config set root <directory>",
-        "modpack config set packwiz <executable|auto>"
-      ],
       "items": [
+        {
+          "label": "init",
+          "description": "In a terminal, run the native modpack launcher to review and save both settings. For automation, use config set."
+        },
         {
           "label": "root",
           "description": "Directory whose direct children contain registered modpacks."
@@ -693,33 +456,15 @@
         {
           "label": "packwiz",
           "description": "Executable override. Use auto to restore discovery."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [],
       "examples": [
+        "modpack config init",
         "modpack config get packwiz",
         "modpack config set packwiz \"C:\\Tools\\packwiz.exe\"",
-        "modpack config set packwiz auto"
+        "modpack config set packwiz auto",
+        "modpack config set packwiz \"/opt/packwiz/bin/packwiz\""
       ]
     },
     {
@@ -727,11 +472,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Update ModpackTools itself",
       "description": "Check and install the latest stable official release while preserving configuration and theme.",
-      "usage": [
-        "modpack self-update [--yes]",
-        "modpack self-update --check",
-        "modpack self-update --package ZIP --sha256 HASH [--yes] [--allow-downgrade]"
-      ],
       "items": [
         {
           "label": "--check",
@@ -748,33 +488,13 @@
         {
           "label": "--allow-downgrade",
           "description": "Allow an explicitly selected local package with an older public version."
-        },
-        {
-          "label": "-h, --help",
-          "description": "Show help for this command."
-        },
-        {
-          "label": "--color auto|always|never",
-          "description": "Control color; auto follows terminal detection and NO_COLOR."
-        },
-        {
-          "label": "--ascii",
-          "description": "Use ASCII symbols for presentation."
-        },
-        {
-          "label": "--json",
-          "description": "Also emit a schema-versioned JSON envelope on stdout."
-        },
-        {
-          "label": "--no-human",
-          "description": "Suppress human presentation. Requires --json."
         }
       ],
       "notes": [
         "No project is required.",
         "Package identity, official URL, SHA256, effective path, theme, and fresh-process help are verified.",
         "Native packages are installed only into the managed installation running this command. Configuration and theme are preserved.",
-        "Open a new Nushell session after an update. Existing sessions keep their loaded version."
+        "If you imported the optional Nushell module, open a new session to load the updated version."
       ],
       "examples": [
         "modpack self-update --check",

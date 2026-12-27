@@ -1,5 +1,8 @@
 # Hybrid-core migration records
 
+For version 6, see [native portability and presentation](native-6-portability.md).
+The following records describe the earlier Windows migration and its rollout.
+
 Release preparation, 2026-10-16: the user accepted the completed D migration and
 authorized 5.0.0, push and publication after successful CI. The long-path fix and
 local 5.0.0 acceptance are complete; see [release readiness](native-5-release-readiness.md).

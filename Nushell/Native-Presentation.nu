@@ -27,7 +27,16 @@ export def render [envelope: record, args: list<string>, notice: string = '', va
         if ($token | str starts-with '--color=') {$colour = ($token | str substring 8..)}
         if $token == '--color' {$colour = ($args | get ($index + 1))}
     }
-    let configuration = ($env.MODPACKTOOLS_CONFIG_HOME? | default ($env.LOCALAPPDATA | path join 'ModpackTools'))
+    let configured = ($env.MODPACKTOOLS_CONFIG_HOME? | default '')
+    let configuration = if ($configured | str trim) != '' { $configured } else if $nu.os-info.name == 'windows' {
+        $env.LOCALAPPDATA | path join 'ModpackTools'
+    } else if $nu.os-info.name == 'macos' {
+        $nu.home-dir | path join 'Library' 'Application Support' 'ModpackTools'
+    } else {
+        let home = ($env.XDG_CONFIG_HOME? | default '')
+        let data = if ($home | str starts-with '/') { $home } else { $nu.home-dir | path join '.config' }
+        $data | path join 'modpacktools'
+    }
     let width = (try {term size | get columns} catch {80})
     let request_path = ($nu.temp-dir | path join $'modpacktools-human-((random uuid)).json')
     let request = {envelope: $envelope, notice: $notice, notice_kind: $notice_kind, validate_only: $validate_only, colour: ($colour | str lowercase), ascii: ('--ascii' in $args), terminal: (is-terminal --stderr), width: (if $width > 0 {$width} else {80}), theme_path: ($configuration | path join 'theme.toml')}

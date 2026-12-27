@@ -31,21 +31,22 @@ public static class ProjectCreation
         Func<ProjectCreationResult, CancellationToken, ValueTask>? prepareOutput = null, Func<PackwizObservation>? resolveTool = null)
     {
         ValidateRequest(request); cancellation.ThrowIfCancellationRequested();
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(catalogRoot));
-        using var catalog = WindowsProjectIdentity.Open(root);
-        await using var lease = await NamedProjectLease.AcquireAsync("catalog-" + catalog.Value.FileIdentity).ConfigureAwait(false);
+        using var catalog = DirectoryIdentity.Open(catalogRoot);
+        var root = OperatingSystem.IsWindows()
+            ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(catalogRoot)) : catalog.Value.CanonicalRoot;
+        await using var lease = await NamedProjectLease.AcquireAsync("catalog-" + catalog.Value.FileIdentity, catalog).ConfigureAwait(false);
         if (ProjectReader.Discover(root).Projects.Any(project => StringComparer.CurrentCultureIgnoreCase.Equals(project.Id, request.Id)))
             throw Error("AlreadyExists", $"Project ID '{request.Id}' is already registered", "choose a different project ID or run modpack project use <id>", request.Id, "ResourceExists");
         var directory = string.IsNullOrEmpty(request.DirectoryName) ? Sanitize(request.Name).Trim() + "-" + request.Minecraft : request.DirectoryName;
         var target = Path.GetFullPath(Path.Combine(root, directory));
-        if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(target), root))
+        if (!string.Equals(Path.GetDirectoryName(target), root, HostPlatform.PathComparison))
             throw Error("DestinationOutsideRoot", $"Project destination '{target}' is not a direct child of configured root '{root}'", "choose a directory directly below the configured root", target);
         if (Path.Exists(target)) throw Error("DestinationExists", $"Project destination '{target}' already exists and will not be overwritten", "choose a different --path or remove the existing directory deliberately", target, "ResourceExists");
         tool = resolveTool?.Invoke() ?? tool;
         if (!tool.Available || tool.Path is null) throw new DomainException("Dependency.PackwizNotFound", "Required Packwiz executable is not available", "configure an existing native Packwiz executable", "ObjectNotFound", tool.Path);
         var workspace = Path.Combine(root, ".modpacktools-create-" + Guid.NewGuid().ToString("N"));
-        if (Path.Exists(workspace)) throw Error("WorkspaceCollision", "Creation workspace already exists", "retry with a new owned workspace", workspace, "ResourceExists");
-        WindowsProjectIdentity.GuardAncestors(workspace); Directory.CreateDirectory(workspace);
+        if (!DirectoryReservation.TryCreate(workspace))
+            throw Error("WorkspaceCollision", "Creation workspace could not be exclusively reserved", "retry with a new owned workspace", workspace, "ResourceExists");
         var stage = Path.Combine(workspace, "stage"); var published = false; var retain = false; Exception? primary = null;
         var diagnostics = ImmutableArray.CreateBuilder<TransactionDiagnostic>();
         ProjectCreationResult? result = null;
@@ -75,12 +76,21 @@ public static class ProjectCreation
                 throw Error("InvalidInitialization", "Packwiz initialization does not match the requested name/version", "inspect the initialization output", stage, "InvalidResult");
             Write("README.md", ProjectRegistration.CreateReadme(project, request.PackVersion)); Write(".gitignore", "dist/\n");
             var prepared = SourceFingerprint.All(SourceTree.Read(stage, cancellation: cancellation));
-            result = new(project with { Root = target, IndexPath = Path.Combine(target, project.IndexFile) }, request.Name, request.PackVersion, []);
+            result = new(project with { Root = target, IndexPath = ProjectReader.ResolveIndexPath(target, project.IndexFile) }, request.Name, request.PackVersion, []);
             if (prepareOutput is not null) await prepareOutput(result, cancellation).ConfigureAwait(false);
-            cancellation.ThrowIfCancellationRequested(); catalog.AssertCurrent(); WindowsProjectIdentity.GuardAncestors(target);
+            cancellation.ThrowIfCancellationRequested(); catalog.AssertCurrent(); DirectoryIdentity.GuardAncestors(target);
             if (SourceFingerprint.All(SourceTree.Read(stage, cancellation: cancellation)) != prepared)
                 throw Error("CreationChanged", "Prepared project changed before publication", "review the initialization output and retry", stage, "InvalidData");
-            Directory.Move(stage, target); published = true;
+            if (OperatingSystem.IsWindows()) Directory.Move(stage, target);
+            else
+            {
+                using var sourceParent = PosixFileSystem.OpenOwnedParent(catalog, stage);
+                using var destinationParent = PosixFileSystem.OpenOwnedParent(catalog, target);
+                PosixFileSystem.AssertParent(sourceParent, stage);
+                PosixFileSystem.AssertParent(destinationParent, target);
+                PosixFileSystem.Rename(sourceParent, Path.GetFileName(stage), destinationParent, Path.GetFileName(target), target, overwrite: false);
+            }
+            published = true;
         }
         catch (Exception error)
         {
@@ -111,7 +121,7 @@ public static class ProjectCreation
 
         void Write(string relative, string text)
         {
-            var path = TransactionFiles.Within(stage, relative); WindowsProjectIdentity.GuardAncestors(path);
+            var path = TransactionFiles.Within(stage, relative); DirectoryIdentity.GuardAncestors(path);
             if (Directory.Exists(path)) throw Error("InitializationConflict", $"Packwiz created a conflicting registration path '{relative}'", "inspect the initialization output", path, "ResourceExists");
             using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
             var bytes = new UTF8Encoding(false, true).GetBytes(text); file.Write(bytes); file.Flush(true);

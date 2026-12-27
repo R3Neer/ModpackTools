@@ -15,15 +15,15 @@ internal sealed record SelfUpdateEnvelope(int SchemaVersion, bool Ok, string Com
 
 internal static class SelfUpdateCommand
 {
-    public static async Task RunAsync(string command, string[] arguments, string? requestedProject, string? reviewToken,
-        bool human, CancellationToken cancellation)
+    internal static async Task<CommandResult> RunAsync(CommandContext call, CancellationToken cancellation)
     {
-        var options = Parse(arguments);
-        if (requestedProject is not null) throw new DomainException("Option.ForbiddenCombination", "Self-update does not accept a project selection", "modpack self-update --help", target: requestedProject);
+        var options = Parse(call.Arguments);
+        if (call.Request.Confirmed) options = options with { Yes = true };
+        if (call.Request.Options.Project is not null) throw new DomainException("Option.ForbiddenCombination", "Self-update does not accept a project selection", "modpack self-update --help", target: call.Request.Options.Project);
         var host = Environment.ProcessPath ?? throw Invalid("Native executable location is unavailable");
         var directory = Path.GetDirectoryName(host)!; var parent = Path.GetDirectoryName(directory);
         var build = Path.GetFileName(directory);
-        if (!Path.GetFileName(host).Equals("modpacktools.exe", StringComparison.OrdinalIgnoreCase) || parent is null
+        if (!Path.GetFileName(host).Equals(HostPlatform.Executable("modpacktools"), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || parent is null
             || !Path.GetFileName(parent).Equals("versions", StringComparison.OrdinalIgnoreCase) || build.Length != 64 || !build.All(Uri.IsHexDigit))
             throw new DomainException("SelfUpdate.NotManaged", "This executable is not in a managed native installation", "install a verified native package with modpacktools-setup install --root DIRECTORY first", "ObjectNotFound", host);
         var root = Path.GetDirectoryName(parent)!; NativeControlGeneration current; NativeLaunchPin ownPin; NativeInstallationOwner owner;
@@ -37,8 +37,7 @@ internal static class SelfUpdateCommand
         }
         using (ownPin)
         {
-            var state = Environment.GetEnvironmentVariable("MODPACKTOOLS_STATE_HOME")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModpackTools", "native-state");
+            var state = ToolPaths.StateHome;
             NativeRelease? release = null; string targetVersion, source, sha; string? targetBuild;
             var available = true; var notice = ""; var upToDate = false;
             if (options.Package is not null)
@@ -62,15 +61,15 @@ internal static class SelfUpdateCommand
                 else if (!available) notice = release.UnavailableReason!;
             }
             var token = Review(current, owner, source, sha, targetVersion, targetBuild, options.AllowDowngrade);
-            if (reviewToken is not null && !StringComparer.OrdinalIgnoreCase.Equals(token, reviewToken))
+            if (call.Request.ReviewToken is not null && !StringComparer.OrdinalIgnoreCase.Equals(token, call.Request.ReviewToken))
                 throw new DomainException("SelfUpdate.ReviewChanged", "The selected update or installation changed after review", "review self-update again before confirming", "ResourceBusy", root);
             var needsConfirmation = !upToDate && available;
             if (!options.Yes || options.Check || !needsConfirmation)
             {
                 if (options.Yes && !available && !upToDate)
-                    throw new DomainException("SelfUpdate.MissingNativeAsset", notice, "wait for an official native release or select a verified local native package", "ObjectNotFound", source);
-                Emit(new("self-update", upToDate ? "current" : needsConfirmation ? "available" : "unavailable", current.Current.Version,
-                    targetVersion, root, source, available, notice, needsConfirmation, needsConfirmation ? token : null, null)); return;
+                    throw MissingAsset(notice, source);
+                return Emit(new("self-update", upToDate ? "current" : needsConfirmation ? "available" : "unavailable", current.Current.Version,
+                    targetVersion, root, source, available, notice, needsConfirmation, needsConfirmation ? token : null, null));
             }
             NativeInstallationResult installed;
             try
@@ -94,16 +93,16 @@ internal static class SelfUpdateCommand
                     cancelled ? "OperationStopped" : domain?.Category ?? "WriteError", targetData: domain?.Target ?? new TextTarget(root), details: (domain is null ? "" : domain.Id + "; ") + details);
                 foreach (var key in error.Data.Keys) wrapped.Data[key] = error.Data[key]; throw wrapped;
             }
-            Emit(new("self-update", installed.ControlSwitched ? "updated" : "current", current.Current.Version, installed.Version,
-                root, source, true, installed.ControlSwitched ? "Open a new Nushell session to load the installed version." : "The selected package is already active.", false, null, installed));
+            return Emit(new("self-update", installed.ControlSwitched ? "updated" : "current", current.Current.Version, installed.Version,
+                root, source, true, installed.ControlSwitched ? "Run modpack again to use the installed version. If you imported the module, start a new Nushell session." : "The selected package is already active.", false, null, installed));
         }
 
-        void Emit(SelfUpdatePresentation presentation)
+        CommandResult Emit(SelfUpdatePresentation presentation)
         {
-            var envelope = new SelfUpdateEnvelope(1, true, command, arguments, new(), human ? presentation : null);
+            var envelope = new SelfUpdateEnvelope(1, true, call.Name, call.Arguments, new(), call.IncludePresentation ? presentation : null);
             using var output = new NativeOutputBuffer("Self-update result", "inspect the native installation directly");
             using (var writer = new Utf8JsonWriter(output)) JsonSerializer.Serialize(writer, envelope, WireJsonContext.Default.SelfUpdateEnvelope);
-            Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+            return output.Finish(presentation);
         }
     }
 
@@ -123,6 +122,10 @@ internal static class SelfUpdateCommand
             }
         }
     }
+
+    private static DomainException MissingAsset(string notice, string source) =>
+        new("SelfUpdate.MissingNativeAsset", notice, "wait for an official native release or select a verified local native package",
+            "ObjectNotFound", source);
 
     private sealed record Options(bool Check, bool Yes, bool AllowDowngrade, string? Package, string? Sha256);
     private static Options Parse(string[] arguments)

@@ -1,0 +1,22 @@
+{
+  "workload": "Fresh native process, --version, stdin closed, redirected stdout/stderr, empty PATH",
+  "cache": "Warm filesystem cache; rotate the six-case order each round",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "architecture": "x86_64",
+  "logical_cpus": 5,
+  "python": "3.12.14",
+  "repository": "bd2850088fa26faf6b04dcafb6250e6f8cfaac4d",
+  "sdk_pin": "11.0.101",
+  "version": "5.0.0",
+  "rid": "linux-x64",
+  "build_id": "4CED2E06D0F09AC42344682DB79CA17D1C02C0F43DAFA0B0E80931B1EBF8D560",
+  "archive_sha256": "6F416ACD077812C31140DA2721C671B09DA6E26DFEDDA0267D8A8C10CF989C80",
+  "archive_bytes": 18226806,
+  "payload_bytes": 39828897,
+  "core_sha256": "0C0CE5D9964246A6F689D7FC1452E979ED6BE54968E91D51F26A6C6F025D8377",
+  "launcher_sha256": "1165FBD903C40265CD9E445C51C9FACA368C68AC03DDAA2E24E28B81881C171B",
+  "setup_sha256": "F8C3E99C6201DBEF9A0F1FFFCE608C78A0932C247923A9318885505CE1EF0516",
+  "rounds": 20,
+  "warmups": 3,
+  "note": "Release Native AOT. Integrated CLI includes the native human renderer and embedded Packwiz. Launcher and setup are from the repository revision recorded here."
+}

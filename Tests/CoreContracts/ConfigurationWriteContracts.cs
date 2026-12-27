@@ -48,8 +48,43 @@ internal static class ConfigurationWriteContracts
             try { _ = await ConfigurationStore.SetAsync(missingConfig, new(ConfigurationSetting.Root, Path.Combine(directory, "missing-root"))); throw new Exception("Missing root accepted."); }
             catch (DomainException error) when (error.Id == "ModpackTools.Configuration.InvalidRoot") { }
             Assert(!Directory.Exists(missingConfig), "invalid value does not create a configuration directory");
+            await VerifyInitialization(directory, root);
         }
         finally { Directory.Delete(directory, true); }
     }
+
+    private static async Task VerifyInitialization(string directory, string root)
+    {
+        var config = Path.Combine(directory, "initialization");
+        var tool = Path.Combine(directory, OperatingSystem.IsWindows() ? "packwiz.exe" : "packwiz");
+        File.WriteAllText(tool, "fixture");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            try { _ = await ConfigurationStore.InitializeAsync(config, root, tool); throw new Exception("Nonexecutable tool accepted."); }
+            catch (DomainException error) when (error.Id == "ModpackTools.Configuration.InvalidPackwizPath") { }
+            Assert(!Directory.Exists(config), "invalid tool leaves initial configuration absent");
+            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var result = await ConfigurationStore.InitializeAsync(config, root, tool);
+        Assert(result.Value == root && ConfigurationReader.ReadRoot(config) == root &&
+            ConfigurationReader.ReadPackwizPath(config) == tool, "initialization publishes root and tool together");
+        if (!OperatingSystem.IsWindows())
+            Assert(File.GetUnixFileMode(result.Path) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
+                "new configuration grants permissions only to the owner");
+        var before = File.ReadAllBytes(result.Path);
+        try
+        {
+            _ = await ConfigurationStore.InitializeAsync(config, directory, prepareOutput: (_, _) => throw new IOException("fixture output failure"));
+            throw new Exception("Initialization accepted output failure.");
+        }
+        catch (DomainException error) when (error.Id == "ModpackTools.Configuration.WriteFailed") { }
+        Assert(File.ReadAllBytes(result.Path).SequenceEqual(before), "failed initialization preserves both original settings");
+        _ = await ConfigurationStore.InitializeAsync(config, directory);
+        Assert(ConfigurationReader.ReadRoot(config) == directory && ConfigurationReader.ReadPackwizPath(config) is null,
+            "initialization selects automatic Packwiz discovery when no tool is supplied");
+    }
+
     private static void Assert(bool condition, string message) { if (!condition) throw new Exception("Configuration write contract: " + message); }
 }

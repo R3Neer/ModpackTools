@@ -5,8 +5,34 @@ using ModpackTools.Core;
 namespace ModpackTools.Cli;
 
 internal sealed record HelpItem(string Label, string Description);
+
+// Keep shared options in one place. Protocol 1 expects complete, ordered option
+// lists in every topic, including clients which render the help themselves.
+internal sealed record HelpSource(string Product, string Description, string Invocation, string[] Groups,
+    string[] Usage, [property: JsonPropertyName("global-items")] Dictionary<string, HelpItem> GlobalItems,
+    string[] Notes, HelpEntry[] Commands)
+{
+    internal HelpCatalogue Assemble() => new(Product, ProductVersion.Current.Version, Description, Invocation,
+        Groups, Usage, [.. GlobalItems.Values], Notes, [.. Commands.Select(WithOptions)]);
+
+    private HelpEntry WithOptions(HelpEntry entry)
+    {
+        var common = GlobalItems.Where(item => item.Key switch
+        {
+            "version" => false,
+            "project" => entry.Name is not ("config" or "self-update"),
+            _ => true
+        });
+        return entry with { Items = [.. entry.Items, .. common.Select(item => item.Value)] };
+    }
+}
+
 internal sealed record HelpEntry(string Name, string Group, string Summary, string Description,
-    string[] Usage, HelpItem[] Items, string[] Notes, string[] Examples);
+    [property: JsonPropertyOrder(1)] HelpItem[] Items, [property: JsonPropertyOrder(2)] string[] Notes,
+    [property: JsonPropertyOrder(3)] string[] Examples)
+{
+    public string[] Usage { get; } = [.. CommandRouter.Routes.Where(route => route.Name == Name).SelectMany(route => route.Usage)];
+}
 internal sealed record HelpCatalogue(string Product, string Version, string Description, string Invocation,
     string[] Groups, string[] Usage, [property: JsonPropertyName("global-items")] HelpItem[] GlobalItems,
     string[] Notes, HelpEntry[] Commands);
@@ -20,13 +46,13 @@ internal static class HelpCommand
     public static bool Applies(string command, string[] arguments) => command.Length == 0 || command.Equals("--help", StringComparison.OrdinalIgnoreCase)
         || arguments.Contains("--help", StringComparer.OrdinalIgnoreCase);
 
-    public static void Run(string command, string[] arguments)
+    public static CommandResult Run(string command, string[] arguments)
     {
         using var resource = typeof(HelpCommand).Assembly.GetManifestResourceStream("ModpackTools.HelpCatalogue")
             ?? throw new InvalidOperationException("Embedded help catalogue is missing.");
-        var catalogue = JsonSerializer.Deserialize(resource, WireJsonContext.Default.HelpCatalogue)
+        var source = JsonSerializer.Deserialize(resource, WireJsonContext.Default.HelpSource)
             ?? throw new InvalidOperationException("Embedded help catalogue is invalid.");
-        catalogue = catalogue with { Version = ProductVersion.Current.Version };
+        var catalogue = source.Assemble();
         var global = command.Length == 0 || command.Equals("--help", StringComparison.OrdinalIgnoreCase);
         if (global && arguments.Length != 0)
             throw new DomainException("Command.InvalidArguments", "The global help option does not accept additional arguments", "modpack --help",
@@ -38,7 +64,7 @@ internal static class HelpCommand
         var result = new HelpEnvelope(1, true, command, arguments, new(global ? new(null) : null), new(catalogue, topic));
         using var output = new NativeOutputBuffer("Help", "use the packaged command catalogue");
         JsonSerializer.Serialize(output, result, WireJsonContext.Default.HelpEnvelope);
-        Console.OpenStandardOutput().Write(output.GetBuffer(), 0, checked((int)output.Length)); Console.WriteLine();
+        return output.Finish(result.Presentation);
     }
 
     private static void Validate(HelpCatalogue value)

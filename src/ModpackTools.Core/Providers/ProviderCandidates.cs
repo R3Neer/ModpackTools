@@ -106,7 +106,7 @@ public static class ProviderCandidates
             DateTime? modified = null;
             try
             {
-                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                using var file = ProviderCachePath.OpenRead(path);
                 modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
                 if (modified.Value.Ticks <= now.UtcDateTime.Ticks - TimeSpan.TicksPerDay)
                 { status = ProviderCacheStatus.Expired; return null; }

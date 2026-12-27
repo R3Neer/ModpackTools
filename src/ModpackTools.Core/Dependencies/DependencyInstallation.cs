@@ -28,16 +28,16 @@ public static class DependencyInstaller
             || !StringComparer.OrdinalIgnoreCase.Equals(executable.Sha256, package.ExecutableSha256))
             throw Error("PreparedPackageInvalid", "Prepared dependency does not match its trusted metadata", prepared.Directory);
         cancellation.ThrowIfCancellationRequested();
-        using var sourceIdentity = WindowsProjectIdentity.Open(prepared.Directory);
+        using var sourceIdentity = DirectoryIdentity.Open(prepared.Directory);
         var sourceDirectory = sourceIdentity.Value.CanonicalRoot;
         targetDirectory = FileTreeTransaction.CanonicalFutureDirectory(targetDirectory);
         stateDirectory = FileTreeTransaction.CanonicalFutureDirectory(stateDirectory);
-        if (StringComparer.OrdinalIgnoreCase.Equals(targetDirectory, sourceDirectory) || TransactionFiles.IsBelow(sourceDirectory, targetDirectory) || TransactionFiles.IsBelow(targetDirectory, sourceDirectory))
+        if (sourceIdentity.OverlapsDirectory(targetDirectory))
             throw Error("UnsafeDestination", "Prepared and installed dependency trees must be separate", targetDirectory);
-        if (StringComparer.OrdinalIgnoreCase.Equals(stateDirectory, sourceDirectory) || TransactionFiles.IsBelow(stateDirectory, sourceDirectory) || TransactionFiles.IsBelow(sourceDirectory, stateDirectory))
+        if (sourceIdentity.OverlapsDirectory(stateDirectory))
             throw Error("UnsafeDestination", "Prepared dependency and recovery state trees must be separate", stateDirectory);
         Verify(sourceDirectory, cancellation);
-        WindowsProjectIdentity.GuardAncestors(targetDirectory); Directory.CreateDirectory(targetDirectory); WindowsProjectIdentity.GuardAncestors(targetDirectory);
+        TransactionFiles.EnsureDirectory(targetDirectory);
         var tree = new SourceTreeReadLimits(MaximumFiles: 256, MaximumDirectories: 64, MaximumBytes: 512 * 1024 * 1024, MaximumPathCharacters: 64 * 1024);
         var result = await FileTreeTransaction.ExecuteAsync(targetDirectory, stateDirectory, Prepare, VerifyStage,
             limits: new(Tree: tree, RecoveryTree: tree), cancellation: cancellation, observer: observer).ConfigureAwait(false);
@@ -49,6 +49,15 @@ public static class DependencyInstaller
             foreach (var file in prepared.Files)
                 TransactionFiles.CopyVerified(TransactionFiles.Within(sourceDirectory, file.Name), TransactionFiles.Within(stage, file.Name), file.Sha256.ToUpperInvariant(), file.Length, token);
             Verify(stage, token);
+            if (!OperatingSystem.IsWindows())
+            {
+                // Set only the user's execute permission on the verified staged
+                // file. The transaction preserves this mode when publishing.
+                var path = TransactionFiles.Within(stage, package.Executable);
+                using var executableFile = TransactionFiles.OpenRead(path);
+                File.SetUnixFileMode(executableFile.SafeFileHandle,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
             var beforeSmoke = SourceFingerprint.All(SourceTree.Read(stage, tree, token));
             _ = await NativeTool.RunAsync(TransactionFiles.Within(stage, package.Executable), ["--help"], stage, nativeHost, new(10000, 64 * 1024), token).ConfigureAwait(false);
             if (SourceFingerprint.All(SourceTree.Read(stage, tree, token)) != beforeSmoke)

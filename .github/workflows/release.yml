@@ -1,13 +1,12 @@
 name: Release
 
 on:
-  workflow_run:
-    workflows:
-      - CI
-    types:
-      - completed
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful CI run ID for the current main commit
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -20,7 +19,7 @@ concurrency:
 jobs:
   publish:
     name: Publish stable release
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event != 'pull_request'
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 10
 
@@ -28,7 +27,7 @@ jobs:
       - name: Check out the tested main commit
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Read and validate release metadata
@@ -46,29 +45,19 @@ jobs:
           "release_exists=$($metadata.ReleaseExists.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "tag_exists=$($metadata.TagExists.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
-      - name: Download and verify the exact CI-tested native package
+      - uses: actions/setup-python@v6
+        if: steps.metadata.outputs.release_exists != 'true'
+        with:
+          python-version: '3.13'
+
+      - name: Collect the exact tested packages for all platforms
         id: package
         if: steps.metadata.outputs.release_exists != 'true'
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
-          CI_RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $destination = Join-Path $env:RUNNER_TEMP "native-release-$env:CI_RUN_ID"
-          gh run download $env:CI_RUN_ID --repo $env:GITHUB_REPOSITORY --name "native-win-x64-$env:RELEASE_SHA" --dir $destination
-          if ($LASTEXITCODE) { throw 'Could not download the successful CI artifact' }
-          $name = "ModpackTools-Native-win-x64-$env:RELEASE_VERSION.zip"
-          $archive = Join-Path $destination $name
-          $sums = Join-Path $destination 'SHA256SUMS'
-          $expected = [IO.File]::ReadAllText($sums).TrimEnd("`r", "`n")
-          if ($expected -cnotmatch ('^[0-9A-F]{64}  ' + [regex]::Escape($name) + '$')) { throw 'Unexpected tested artifact checksum record' }
-          if ((Get-FileHash -LiteralPath $archive).Hash -cne $expected.Substring(0,64)) { throw 'Tested native artifact checksum mismatch' }
-          if (@(Get-ChildItem -LiteralPath $destination -File -Recurse).Count -ne 2) { throw 'Unexpected files in tested artifact' }
-          "archive=$archive" >> $env:GITHUB_OUTPUT
-          "sums=$sums" >> $env:GITHUB_OUTPUT
+          CI_RUN_ID: ${{ inputs.run_id }}
+        run: python scripts/collect_release.py
 
       - name: Publish GitHub release
         if: steps.metadata.outputs.release_exists != 'true'
@@ -78,12 +67,15 @@ jobs:
           RELEASE_TAG: ${{ steps.metadata.outputs.tag }}
           RELEASE_TITLE: ${{ steps.metadata.outputs.title }}
           RELEASE_NOTES: ${{ steps.metadata.outputs.notes }}
-          RELEASE_ARCHIVE: ${{ steps.package.outputs.archive }}
-          RELEASE_SUMS: ${{ steps.package.outputs.sums }}
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_ASSETS: ${{ steps.package.outputs.assets }}
+          RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG_EXISTS: ${{ steps.metadata.outputs.tag_exists }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $head = (& git ls-remote --exit-code origin refs/heads/main)
+          if ($LASTEXITCODE -ne 0 -or ($head -split '\s+')[0] -cne $env:RELEASE_SHA) { throw 'main has advanced since dispatch' }
+          $assets = @(Get-ChildItem -LiteralPath $env:RELEASE_ASSETS -File | ForEach-Object FullName)
+          if ($assets.Count -ne 4) { throw 'Expected three tested archives and SHA256SUMS' }
           if ($env:RELEASE_TAG_EXISTS -ne 'true') {
               $creation = & gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$env:RELEASE_TAG" -f "sha=$env:RELEASE_SHA" 2>&1
               if ($LASTEXITCODE) { Write-Host 'Tag creation did not succeed; checking the existing remote tag before publishing.' }
@@ -92,7 +84,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Could not verify the publication tag' }
           $tagCommit = (& git rev-parse ("refs/modpacktools-release/" + $env:RELEASE_TAG + '^{commit}')).Trim()
           if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $env:RELEASE_SHA) { throw 'Remote tag does not identify the exact tested commit' }
-          gh release create $env:RELEASE_TAG $env:RELEASE_ARCHIVE $env:RELEASE_SUMS --verify-tag --title $env:RELEASE_TITLE --notes-file $env:RELEASE_NOTES
+          gh release create $env:RELEASE_TAG @assets --verify-tag --title $env:RELEASE_TITLE --notes-file $env:RELEASE_NOTES
           if ($LASTEXITCODE -ne 0) {
               throw "GitHub release publication failed with exit code $LASTEXITCODE."
           }

@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.IO.Compression;
-using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using ModpackTools.Core.Artifacts;
 using ModpackTools.Core.Transactions;
@@ -25,20 +24,43 @@ public static class NativePackageArchive
     public static NativePreparedPackage OpenInstalled(string directory, NativeVersionReference reference, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(reference);
-        using var identity = WindowsProjectIdentity.Open(directory);
+        using var identity = DirectoryIdentity.Open(directory);
         if (identity.Value.FileIdentity != reference.FileIdentity) throw Error("StageChanged", "Installed version directory identity changed", directory);
-        var path = Path.Combine(directory, "package.json"); WindowsProjectIdentity.GuardAncestors(path);
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 64 * 1024, path, defaultStreamOnly: true);
+        if (!NativePackageManifest.HashValue(reference.ArchiveSha256)) throw Error("InvalidArchiveHash", "Installed archive identity is invalid", directory);
+        var manifest = ReadManifest(identity.Value.CanonicalRoot);
+        if (manifest.BuildId != reference.BuildId || manifest.Version != reference.Version)
+            throw Error("StageChanged", "Installed native manifest does not match active control", Path.Combine(directory, "package.json"));
+        var files = CompletePayload(manifest);
+        VerifyContents(identity, manifest, files, new(), cancellation);
+        return new(directory, identity.Value, manifest, files, reference.ArchiveSha256);
+    }
+
+    /// <summary>Verifies an unpacked native package before launching its adjacent executable.</summary>
+    public static string VerifyStandalone(string directory, CancellationToken cancellation = default)
+    {
+        using var identity = DirectoryIdentity.Open(directory);
+        var manifest = ReadManifest(identity.Value.CanonicalRoot);
+        VerifyContents(identity, manifest, CompletePayload(manifest), new(), cancellation);
+        return identity.Value.CanonicalRoot;
+    }
+
+    private static NativePackageManifest ReadManifest(string directory)
+    {
+        var path = Path.Combine(directory, "package.json");
+        DirectoryIdentity.GuardAncestors(path);
+        using var input = TransactionFiles.OpenRead(path);
+        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, 64 * 1024, path, defaultStreamOnly: true);
         if (input.Length > 64 * 1024) throw Error("ArchiveLimit", "Installed native manifest exceeds its byte quota", path);
-        var bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes);
-        var manifest = NativePackageManifest.Read(bytes);
-        if (manifest.BuildId != reference.BuildId || manifest.Version != reference.Version) throw Error("StageChanged", "Installed native manifest does not match active control", path);
+        var bytes = new byte[checked((int)input.Length)];
+        input.ReadExactly(bytes);
+        return NativePackageManifest.Read(bytes);
+    }
+
+    private static ImmutableArray<NativePackageFile> CompletePayload(NativePackageManifest manifest)
+    {
         var canonical = manifest.ToBytes();
-        var files = manifest.Files.Add(new("package.json", canonical.Length, Convert.ToHexString(SHA256.HashData(canonical))))
-            .OrderBy(file => file.Path, StringComparer.Ordinal).ToImmutableArray();
-        var result = new NativePreparedPackage(directory, identity.Value, manifest, files, reference.ArchiveSha256);
-        Verify(result, cancellation: cancellation); identity.AssertCurrent(); return result;
+        var metadata = new NativePackageFile("package.json", canonical.Length, Convert.ToHexString(SHA256.HashData(canonical)));
+        return manifest.Files.Add(metadata).OrderBy(file => file.Path, StringComparer.Ordinal).ToImmutableArray();
     }
 
     public static NativePreparedPackage Prepare(string archivePath, string expectedSha256, string stagingParent,
@@ -52,9 +74,8 @@ public static class NativePackageArchive
         var directories = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(archivePath);
-            using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-            WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
+            cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(archivePath);
+            using var input = TransactionFiles.OpenSeekableRead(archivePath, limits.MaximumArchiveBytes);
             if (input.Length > limits.MaximumArchiveBytes) throw Error("ArchiveLimit", "Native archive exceeds its byte quota", archivePath);
             var archiveDigest = Copy(input, Stream.Null, input.Length, cancellation,
                 bytes => progress?.Invoke(new("hash", archivePath, bytes, input.Length, 0, 1)));
@@ -76,12 +97,12 @@ public static class NativePackageArchive
             if (canonical.Length > limits.MaximumManifestBytes) throw Error("ArchiveLimit", "Canonical manifest exceeds its byte quota", "package.json");
             var total = manifest.Files.Sum(file => file.Length) + canonical.Length;
             if (total > limits.MaximumExpandedBytes) throw Error("ArchiveLimit", "Canonical native package exceeds its expanded byte quota", archivePath);
-            WindowsProjectIdentity.GuardAncestors(stagingParent); System.IO.Directory.CreateDirectory(stagingParent);
-            using var parent = WindowsProjectIdentity.Open(stagingParent);
+            DirectoryIdentity.GuardAncestors(stagingParent); System.IO.Directory.CreateDirectory(stagingParent);
+            using var parent = DirectoryIdentity.Open(stagingParent);
             var candidate = Path.Combine(stagingParent, ".modpacktools-native-" + Guid.NewGuid().ToString("N"));
-            if (!WindowsDirectoryReservation.TryCreate(candidate)) throw Error("StageCreateFailed", "Native package stage could not be reserved", candidate);
+            if (!DirectoryReservation.TryCreate(candidate)) throw Error("StageCreateFailed", "Native package stage could not be reserved", candidate);
             stage = candidate;
-            using var identity = WindowsProjectIdentity.Open(stage); stageIdentity = identity.Value;
+            using var identity = DirectoryIdentity.Open(stage); stageIdentity = identity.Value;
             long completed = 0; var count = 0;
             foreach (var file in manifest.Files)
             {
@@ -95,11 +116,11 @@ public static class NativePackageArchive
                 {
                     hash = Copy(source, destination, file.Length, cancellation,
                         bytes => progress?.Invoke(new("extract", path, completed + bytes, total, count, manifest.Files.Length + 1)));
+                    owned[file.Path] = file with { Sha256 = hash };
+                    if (hash != file.Sha256) throw Error("PayloadHashMismatch", "Native payload failed SHA-256 verification", path);
+                    if (NativePackageManifest.IsExecutable(file.Path)) NativeExecutableImage.MarkExecutable(destination.SafeFileHandle);
                     destination.Flush(flushToDisk: true);
                 }
-                owned[file.Path] = file with { Sha256 = hash };
-                if (hash != file.Sha256) throw Error("PayloadHashMismatch", "Native payload failed SHA-256 verification", path);
-                if (file.Path.EndsWith(".exe", StringComparison.Ordinal)) VerifyNativeExecutable(path);
                 completed += file.Length; count++;
                 progress?.Invoke(new("extracted", path, completed, total, count, manifest.Files.Length + 1));
             }
@@ -135,17 +156,23 @@ public static class NativePackageArchive
     {
         ArgumentNullException.ThrowIfNull(prepared); limits ??= new(); ValidateLimits(limits); prepared.Manifest.Validate();
         if (!NativePackageManifest.HashValue(prepared.ArchiveSha256)) throw Error("InvalidArchiveHash", "Prepared archive identity is invalid", prepared.Directory);
-        var canonical = prepared.Manifest.ToBytes();
-        var expected = prepared.Manifest.Files.Add(new("package.json", canonical.Length, Convert.ToHexString(SHA256.HashData(canonical))))
-            .OrderBy(file => file.Path, StringComparer.Ordinal).ToImmutableArray();
+        var expected = CompletePayload(prepared.Manifest);
         if (prepared.Files.IsDefault || !prepared.Files.SequenceEqual(expected)) throw Error("InvalidPreparedPackage", "Prepared package does not match its manifest", prepared.Directory);
-        using var identity = WindowsProjectIdentity.Open(prepared.Directory);
+        using var identity = DirectoryIdentity.Open(prepared.Directory);
         if (identity.Value != prepared.Identity) throw Error("StageChanged", "Prepared package directory identity changed", prepared.Directory);
+        VerifyContents(identity, prepared.Manifest, expected, limits, cancellation, progress);
+    }
+
+    private static void VerifyContents(DirectoryIdentity identity, NativePackageManifest manifest,
+        ImmutableArray<NativePackageFile> expected, NativePackageLimits limits, CancellationToken cancellation,
+        Action<NativePackageProgress>? progress = null)
+    {
+        var directory = identity.Value.CanonicalRoot;
         var known = expected.ToDictionary(file => file.Path, file => (NativePackageFile?)file, StringComparer.Ordinal);
         var directories = Ancestors(expected.Select(file => file.Path));
-        VerifyTree(prepared.Directory, known, directories, limits, cancellation, progress);
-        foreach (var file in prepared.Manifest.Files.Where(file => file.Path.EndsWith(".exe", StringComparison.Ordinal)))
-            VerifyNativeExecutable(TransactionFiles.Within(prepared.Directory, file.Path));
+        VerifyTree(directory, known, directories, limits, cancellation, progress);
+        foreach (var file in manifest.Files.Where(file => NativePackageManifest.IsExecutable(file.Path)))
+            NativeExecutableImage.Verify(TransactionFiles.Within(directory, file.Path), requireExecutableMode: true);
         identity.AssertCurrent(); cancellation.ThrowIfCancellationRequested();
     }
 
@@ -176,21 +203,9 @@ public static class NativePackageArchive
     }
 
     private static long Limit(string name, NativePackageLimits limits) => name == "package.json" ? limits.MaximumManifestBytes
-        : name.EndsWith(".exe", StringComparison.Ordinal) ? limits.MaximumExecutableBytes
+        : NativePackageManifest.IsExecutable(name) ? limits.MaximumExecutableBytes
         : name.EndsWith(".nu", StringComparison.Ordinal) ? limits.MaximumNuBytes
         : name.EndsWith(".json", StringComparison.Ordinal) ? limits.MaximumJsonBytes : limits.MaximumTextBytes;
-
-    internal static void VerifyNativeExecutable(string path)
-    {
-        WindowsProjectIdentity.GuardAncestors(path);
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var image = new PEReader(input);
-        var headers = image.PEHeaders;
-        if (headers.CoffHeader.Machine != Machine.Amd64 || headers.PEHeader?.Magic != PEMagic.PE32Plus || headers.CorHeader is not null
-            || (headers.CoffHeader.Characteristics & Characteristics.ExecutableImage) == 0
-            || (headers.CoffHeader.Characteristics & Characteristics.Dll) != 0)
-            throw Error("NotNativeExecutable", "Package executables must be native Windows x64 applications without CLR headers", path);
-    }
 
     private static void VerifyTree(string stage, Dictionary<string, NativePackageFile?> files, HashSet<string> directories,
         NativePackageLimits limits, CancellationToken cancellation, Action<NativePackageProgress>? progress = null)
@@ -199,20 +214,20 @@ public static class NativePackageArchive
         var seenDirectories = new HashSet<string>(StringComparer.Ordinal); long completed = 0; var total = files.Values.Sum(file => file?.Length ?? 0);
         while (pending.TryPop(out var directory))
         {
-            using var directoryIdentity = WindowsProjectIdentity.Open(directory);
+            using var directoryIdentity = DirectoryIdentity.Open(directory);
             directoryIdentity.AssertDefaultStreamOnly();
             foreach (var path in System.IO.Directory.EnumerateFileSystemEntries(directory))
             {
-                cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(path);
-                var relative = Path.GetRelativePath(stage, path).Replace('\\', '/');
+                cancellation.ThrowIfCancellationRequested(); DirectoryIdentity.GuardAncestors(path);
+                var relative = Path.GetRelativePath(stage, path).Replace(Path.DirectorySeparatorChar, '/');
                 if ((File.GetAttributes(path) & FileAttributes.Directory) != 0)
                 {
                     if (!directories.Contains(relative) || !seenDirectories.Add(relative)) throw Error("StageChanged", "Package stage contains an unknown directory", path);
                     pending.Push(path); continue;
                 }
                 if (!files.TryGetValue(relative, out var file) || file is null || !seenFiles.Add(relative)) throw Error("StageChanged", "Package stage contains unknown or incomplete contents", path);
-                using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-                WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, Limit(relative, limits), path, defaultStreamOnly: true);
+                using var input = TransactionFiles.OpenRead(path);
+                DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, Limit(relative, limits), path, defaultStreamOnly: true);
                 if (input.Length != file.Length || file.Length > Limit(relative, limits) || file.Length > limits.MaximumExpandedBytes - completed)
                     throw Error("StageChanged", "Package stage file length changed or exceeds its quota", path);
                 if (Copy(input, Stream.Null, file.Length, cancellation) != file.Sha256) throw Error("StageChanged", "Package stage file hash changed", path);
@@ -227,13 +242,13 @@ public static class NativePackageArchive
     internal static void Cleanup(string stage, ProjectPhysicalIdentity? expected, Dictionary<string, NativePackageFile?> files,
         HashSet<string> directories, NativePackageLimits limits)
     {
-        using (var identity = WindowsProjectIdentity.Open(stage))
+        using (var identity = DirectoryIdentity.Open(stage))
         {
             if (expected is null || identity.Value != expected) throw Error("StageChanged", "Package stage identity cannot be verified for cleanup", stage);
             VerifyTree(stage, files, directories, limits, CancellationToken.None); identity.AssertCurrent();
-            foreach (var file in files.Keys) { var path = TransactionFiles.Within(stage, file); WindowsProjectIdentity.GuardAncestors(path); File.Delete(path); }
+            foreach (var file in files.Keys) { var path = TransactionFiles.Within(stage, file); DirectoryIdentity.GuardAncestors(path); File.Delete(path); }
             foreach (var relative in directories.OrderByDescending(value => value.Length))
-            { var path = TransactionFiles.Within(stage, relative); WindowsProjectIdentity.GuardAncestors(path); System.IO.Directory.Delete(path, recursive: false); }
+            { var path = TransactionFiles.Within(stage, relative); DirectoryIdentity.GuardAncestors(path); System.IO.Directory.Delete(path, recursive: false); }
         }
         System.IO.Directory.Delete(stage, recursive: false);
     }
@@ -244,7 +259,7 @@ public static class NativePackageArchive
         {
             if (created.Contains(relative)) continue;
             var path = TransactionFiles.Within(stage, relative);
-            if (!WindowsDirectoryReservation.TryCreate(path)) throw Error("StageChanged", "Native package directory could not be exclusively reserved", path);
+            if (!DirectoryReservation.TryCreate(path)) throw Error("StageChanged", "Native package directory could not be exclusively reserved", path);
             created.Add(relative);
         }
     }

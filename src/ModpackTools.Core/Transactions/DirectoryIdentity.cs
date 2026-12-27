@@ -8,17 +8,23 @@ namespace ModpackTools.Core.Transactions;
 
 public sealed record ProjectPhysicalIdentity(string CanonicalRoot, string FileIdentity);
 
-internal sealed partial class WindowsProjectIdentity : IDisposable
+internal sealed partial class DirectoryIdentity : IDisposable
 {
     private readonly SafeFileHandle handle;
+    internal SafeFileHandle Handle => handle;
     public ProjectPhysicalIdentity Value { get; }
-    private WindowsProjectIdentity(SafeFileHandle handle, ProjectPhysicalIdentity value) { this.handle = handle; Value = value; }
+    private DirectoryIdentity(SafeFileHandle handle, ProjectPhysicalIdentity value) { this.handle = handle; Value = value; }
 
     public static ProjectPhysicalIdentity Inspect(string root) { using var opened = Open(root); return opened.Value; }
 
-    public static unsafe WindowsProjectIdentity Open(string root)
+    public static unsafe DirectoryIdentity Open(string root)
     {
-        if (!OperatingSystem.IsWindows()) throw Error("UnsupportedPlatform", "Project transactions require Windows file identity support");
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            var opened = PosixFileSystem.OpenIdentity(root);
+            return new(opened.Handle, opened.Identity);
+        }
+        if (!OperatingSystem.IsWindows()) throw Error("UnsupportedPlatform", "Project transactions require native file identity support");
         var absolute = Path.GetFullPath(root); GuardAncestors(absolute);
         // Keep the root open without delete sharing throughout the transaction.
         var handle = CreateFileW(WindowsNativePath.From(absolute), 0x80, 3, 0, 3, 0x02000000 | 0x00200000, 0);
@@ -34,10 +40,57 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
             var canonical = new string(buffer[..checked((int)length)]);
             if (canonical.StartsWith("\\\\?\\UNC\\", StringComparison.Ordinal)) canonical = "\\\\" + canonical[8..];
             else if (canonical.StartsWith("\\\\?\\", StringComparison.Ordinal)) canonical = canonical[4..];
-            return new(handle, new(Path.TrimEndingDirectorySeparator(canonical), $"{identity.Volume:x16}{identity.Low:x16}{identity.High:x16}"));
+            return new(handle, new(Path.TrimEndingDirectorySeparator(canonical), Format(identity)));
         }
         catch { handle.Dispose(); throw; }
     }
+
+    // Callers canonicalize the nearest existing ancestor before checking a future directory.
+    // On POSIX a mount alias can name the protected tree under a different parent.
+    internal bool ContainsDirectory(string path)
+    {
+        if (string.Equals(path, Value.CanonicalRoot, HostPlatform.PathComparison)
+            || TransactionFiles.IsBelow(path, Value.CanonicalRoot))
+            return true;
+        if (OperatingSystem.IsWindows()) return false;
+        for (string? ancestor = path; ancestor is not null; ancestor = Path.GetDirectoryName(ancestor))
+            if (Directory.Exists(ancestor) && Inspect(ancestor).FileIdentity == Value.FileIdentity)
+                return true;
+        return false;
+    }
+
+    internal bool OverlapsDirectory(string path)
+    {
+        if (ContainsDirectory(path) || TransactionFiles.IsBelow(Value.CanonicalRoot, path))
+            return true;
+        if (OperatingSystem.IsWindows() || !Directory.Exists(path)) return false;
+        using var other = Open(path);
+        return other.ContainsDirectory(Value.CanonicalRoot);
+    }
+
+    internal static string? TryReadRegularFileIdentity(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var file = CreateFileW(WindowsNativePath.From(path), 0x80, 7, 0, 3, 0x00200000, 0);
+            if (file.IsInvalid || ReadAttributes(file, 9, out var attributes, 8) == 0 || (attributes.Attributes & 0x10) != 0)
+                return null;
+            return ReadIdentity(file, 18, out var identity, 24) == 0 ? null : Format(identity);
+        }
+
+        try
+        {
+            var absolute = PosixFileSystem.NormalizeSystemPath(path);
+            using var parent = PosixFileSystem.OpenParent(absolute);
+            return PosixFileSystem.ReadEntry(parent, Path.GetFileName(absolute), absolute) is { IsRegular: true } status ? status.FileIdentity : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DomainException)
+        {
+            return null;
+        }
+    }
+
+    private static string Format(Identity identity) => $"{identity.Volume:x16}{identity.Low:x16}{identity.High:x16}";
 
     public void AssertCurrent()
     {
@@ -49,6 +102,11 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
 
     internal static unsafe void AssertStreamBytes(SafeFileHandle file, long maximum, string path, bool defaultStreamOnly = false)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            PosixFileSystem.AssertStreamBytes(file, maximum, path);
+            return;
+        }
         var buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
@@ -81,6 +139,11 @@ internal sealed partial class WindowsProjectIdentity : IDisposable
 
     internal static void GuardAncestors(string path)
     {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            PosixFileSystem.GuardPath(path);
+            return;
+        }
         for (FileSystemInfo? entry = new FileInfo(Path.GetFullPath(path)); entry is not null;
             entry = entry is DirectoryInfo directory ? directory.Parent : ((FileInfo)entry).Directory)
         {

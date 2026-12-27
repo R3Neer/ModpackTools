@@ -11,6 +11,7 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
 {
     private NativeOutputBuffer? buffer;
     private PublicTransactionChange[]? changes;
+    private PublicTransaction? receipt;
     private PublicInventoryItem[]? resources;
     private RemovalPresentation? presentation;
     private ContentPlanPresentation? contentPresentation;
@@ -21,9 +22,18 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         return PrepareAsync(preview, token);
     }
 
-    public ValueTask PrepareRemovalAsync(TransactionPreview<RemovalPlan> preview, CancellationToken token)
+    public ValueTask PrepareRemovalAsync(TransactionPreview<RemovalPlan> preview, CancellationToken token) =>
+        PrepareRemovalAsync(preview, token, null, includePresentation: true);
+
+    public ValueTask PrepareRemovalAsync(TransactionPreview<RemovalPlan> preview, CancellationToken token,
+        string? review, bool includePresentation)
     {
-        presentation = RemovalPresentation.From(preview);
+        if (includePresentation || review is not null)
+        {
+            var removal = RemovalPresentation.From(preview);
+            removal.AssertReviewed(review);
+            if (includePresentation) presentation = removal;
+        }
         return PrepareAsync(preview, token);
     }
 
@@ -39,11 +49,12 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         // Windows paths (32767 UTF16 chars) under worst-case JSON escaping.
         if (buffer!.Length > 60L * 1024 * 1024)
             throw new DomainException("Core.OutputLimit", "Content transaction output leaves no diagnostic reserve", "reduce the requested batch", "LimitsExceeded");
-        buffer.Capacity = checked((int)buffer.Length + 4 * 1024 * 1024);
+        if (receipt!.Applied)
+            buffer.Capacity = checked((int)buffer.Length + 4 * 1024 * 1024);
         return ValueTask.CompletedTask;
     }
 
-    public void Write<T>(TransactionResult<T> result)
+    public CommandResult Finish<T>(TransactionResult<T> result)
     {
         if (buffer is null || changes is null) throw new InvalidOperationException("Transaction output was not prepared.");
         // Committed is terminal: no cancellation checkpoint or fallible domain
@@ -52,11 +63,12 @@ internal sealed class TransactionResponse(string command, string[] arguments, bo
         {
             Serialize(new(result.Applied, dryRun, isPreview, changes.Length, changes, ResponseDiagnostics.Bounded(result.Diagnostics, root)));
         }
-        Console.OpenStandardOutput().Write(buffer.GetBuffer(), 0, checked((int)buffer.Length)); Console.WriteLine();
+        return buffer.Finish(new ChangesView(receipt!, resources, presentation, contentPresentation));
     }
 
     private void Serialize(PublicTransaction transaction)
     {
+        receipt = transaction;
         buffer ??= new("Content transaction", "reduce the requested batch before applying it");
         buffer.SetLength(0); buffer.Position = 0;
         using var writer = new Utf8JsonWriter(buffer);

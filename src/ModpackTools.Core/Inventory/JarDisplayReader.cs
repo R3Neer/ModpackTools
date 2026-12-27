@@ -21,7 +21,7 @@ public static class JarDisplayReader
         var side = "unknown";
         try
         {
-            using var file = File.OpenRead(path);
+            using var file = ArchiveInput.Open(path);
             ArchivePreflight.Validate(file, limits);
             using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
             var entry = archive.GetEntry("fabric.mod.json");

@@ -1,9 +1,23 @@
 using ModpackTools.Core.Data;
 using ModpackTools.Core.Inventory;
+using ModpackTools.Core.Processes;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 
+// Only the invoking host owns tool groups. The fixture driver tests both
+// opt-in and unconfigured hosts and makes that choice itself.
+if (args is ["--tool-child"]) return NativeToolChild.RunAsync().GetAwaiter().GetResult();
+if (args is ["--tool-fixture", ..]) return NativeToolFixture.Run(args[1..]);
+NativeTool.TryEnableLinuxChildReaping();
+
+if (args is ["--human", "fixture-wait"]) return NativeDistributionContracts.RunWaitingChildAsync().GetAwaiter().GetResult();
+if (args is ["--verify-native-distribution"])
+{
+    NativeDistributionContracts.Verify();
+    Console.WriteLine("Native distribution contracts passed");
+    return 0;
+}
 if (args.FirstOrDefault() == "--inspect-native-release-update") return NativeReleaseUpdateInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-native-release") return NativeReleaseInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-native-retirement") return NativeRetirementInspection.Run(args);
@@ -47,13 +61,22 @@ if (args.FirstOrDefault() == "--inspect-solution-search") return SolutionSearchI
 if (args.FirstOrDefault() == "--inspect-candidate-acquisition") return CandidateAcquisitionInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-project-lookup") return ProjectLookupInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-content-plan") return ContentPlanInspection.Run(args);
-if (args.Length == 1 && args[0] == "--tool-child") return ModpackTools.Core.Processes.NativeToolChild.RunAsync().GetAwaiter().GetResult();
-if (args.FirstOrDefault() == "--tool-fixture") return NativeToolFixture.Run(args.Skip(1).ToArray());
 if (args.Length == 1 && args[0] == "refresh") return NativeToolFixture.Refresh();
 if (args.FirstOrDefault() == "--inspect-packwiz-refresh") return PackwizRefreshInspection.Run(args);
 if (args.Length == 1 && args[0] == "--verify-native-tools") { NativeToolContracts.VerifyAsync(nativeProcessCases: true).GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
+if (args is ["--verify-native-process-ownership"]) { NativeToolContracts.VerifyOwnedProcessesAsync().GetAwaiter().GetResult(); Console.WriteLine("Native process ownership contracts passed"); return 0; }
+if (args is ["--verify-native-child-reaping"]) { NativeToolContracts.VerifyChildReapingAsync().GetAwaiter().GetResult(); Console.WriteLine("Native Linux child reaping contracts passed"); return 0; }
 if (args.Length == 1 && args[0] == "--verify-long-processes") { WindowsProcessContracts.VerifyAsync().GetAwaiter().GetResult(); Console.WriteLine("Native long executable/cwd, quoting, environment and concurrent EOF contracts passed"); return 0; }
 if (args.FirstOrDefault() == "--inspect-project-transaction") return ProjectTransactionInspection.Run(args);
+if (args is ["--verify-native-filesystem"])
+{
+    NativeFilesystemContracts.Verify();
+    ProjectTransactionContracts.VerifyAsync().GetAwaiter().GetResult();
+    ConfigurationWriteContracts.VerifyAsync().GetAwaiter().GetResult();
+    ProjectRegistrationContracts.VerifyAsync().GetAwaiter().GetResult();
+    Console.WriteLine("Native filesystem, transaction, configuration and registration contracts passed");
+    return 0;
+}
 if (args.FirstOrDefault() == "--inspect-content-materialization") return ContentMaterializationInspection.Run(args);
 if (args.FirstOrDefault() == "--inspect-content-operation") return ContentOperationInspection.Run(args);
 if (args.Length == 2 && args[0] == "--verify-content-operations") { ContentOperationContracts.VerifyAsync(args[1]).GetAwaiter().GetResult(); Console.WriteLine("Native complete content operation contracts passed"); return 0; }
@@ -238,7 +261,9 @@ if (PsdNumbers.Floating("99999999999999999999999999999999") != 9.999999999999999
     !double.IsPositiveInfinity(PsdNumbers.Floating(new string('9', 1000000))) ||
     !double.IsNegativeInfinity(PsdNumbers.Floating("-" + new string('9', 310))) ||
     PsdNumbers.Floating(new string('0', 1000000) + "1") != 1 ||
-    PsdNumbers.Floating("1" + new string('0', 308)) != (double)System.Numerics.BigInteger.Pow(10, 308))
+    PsdNumbers.Floating("9007199254740995") != 9007199254740994d ||
+    PsdNumbers.Floating("-9007199254740995") != -9007199254740994d ||
+    PsdNumbers.Floating("1" + new string('0', 308)) != 9.999999999999998E307)
     throw new InvalidOperationException("Bounded PSD1 numeric conversion mismatch");
 foreach (var literal in new[] { new string('9', 309), new string('9', 310), "-" + new string('9', 309) })
 {
@@ -277,8 +302,9 @@ if (resourceView.Active[0].Name != "Display" || resourceView.Active[0].Source !=
     resourceView.Active[4].Filename != "" || resourceView.Active[4].Name != "file/" || resourceView.Active[4].Priority != 5 ||
     resourceView.Inactive.Length != 1 || resourceView.Inactive[0] != localResource || resource.Name != "Technical")
     throw new InvalidOperationException("Resource activation order, source, exclusion or immutability failed");
-var rawSnapshot = new RawInventorySnapshot(new ModpackTools.Core.Projects.ProjectContext("fixture", "C:\\fixture", "Name", null,
-    "fixture.mrpack", null, null, null, "index.toml", "C:\\fixture\\index.toml"), editorial,
+var fixtureRoot = Path.Combine(Path.GetTempPath(), "fixture");
+var rawSnapshot = new RawInventorySnapshot(new ModpackTools.Core.Projects.ProjectContext("fixture", fixtureRoot, "Name", null,
+    "fixture.mrpack", null, null, null, "index.toml", Path.Combine(fixtureRoot, "index.toml")), editorial,
     classified.Where(item => item.Kind == ContentKind.Mod).ToImmutableArray(), physicalResources, resourceView, [shader], []);
 var selection = InventorySelector.Select(rawSnapshot, new(Category: "qol", Side: "client", Match: "Override modrinth:"));
 if (selection.TotalMatches != 2 || !selection.IncludedTypes.SequenceEqual([ContentKind.Mod]) ||
@@ -323,6 +349,7 @@ VersionRangeContracts.Verify();
 RootManifestContracts.Verify();
 ForgeManifestContracts.Verify();
 RootArchiveContracts.Verify();
+LocalArtifactPathContracts.Verify();
 ArtifactArchiveContracts.Verify();
 RequirementContracts.Verify();
 ConstraintEvidenceContracts.Verify();

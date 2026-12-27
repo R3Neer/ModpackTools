@@ -6,8 +6,10 @@ internal static class UpdateTargetContracts
 {
     public static void Verify(RawInventorySnapshot snapshot)
     {
+        string Metadata(string filename) => Path.Combine(snapshot.Project.Root, "mods", filename);
+
         var row = new InventoryItem("same", ContentKind.Mod, "same", "same", "unknown",
-            ContentSource.Packwiz, null, @"C:\fixture\mods\same.PW.TOML", null);
+            ContentSource.Packwiz, null, Metadata("same.PW.TOML"), null);
         var one = snapshot with { Mods = [row], Resources = [], Shaders = [] };
         var selected = UpdateTargetSelector.Resolve(one, ["SAME"], "mods");
         if (selected.Length != 1 || !ReferenceEquals(selected[0], row))
@@ -16,18 +18,23 @@ internal static class UpdateTargetContracts
             Expect(one with { Mods = rows }, ["same"], "Content.AmbiguousSelector");
         Expect(one, ["Display"], "Content.NotFound");
         Expect(one, ["vanilla"], "Content.NotFound");
-        var newline = row with { MetadataPath = "C:\\fixture\\mods\\weird.pw.toml\n" };
+        var newline = row with { MetadataPath = Metadata("weird.pw.toml\n") };
         if (!ReferenceEquals(UpdateTargetSelector.Resolve(one with { Mods = [newline] }, ["weird\n"])[0], newline))
             throw new InvalidOperationException("Legacy stem suffix lost its final LF anchor behavior.");
         foreach (var ending in new[] { "\r\n", "\n\n" })
         {
-            var unchanged = newline with { MetadataPath = "C:\\fixture\\mods\\weird.pw.toml" + ending };
+            var unchanged = newline with { MetadataPath = Metadata("weird.pw.toml" + ending) };
             if (!ReferenceEquals(UpdateTargetSelector.Resolve(one with { Mods = [unchanged] }, ["weird.pw.toml" + ending])[0], unchanged))
                 throw new InvalidOperationException("Stem suffix wrongly consumed CRLF or multiple LFs.");
         }
 
-        var first = row with { Id = "id:first", Name = "é", Filename = "first.jar", MetadataPath = @"C:\fixture\mods\é.pw.toml" };
-        var second = row with { Id = "id:second", Name = "Second", Filename = "second.jar", MetadataPath = "C:\\fixture\\mods\\e\u0301.pw.toml" };
+        var backslash = row with { MetadataPath = Metadata(@"prefix\leaf.pw.toml") };
+        var nativeStem = OperatingSystem.IsWindows() ? "leaf" : @"prefix\leaf";
+        if (!ReferenceEquals(UpdateTargetSelector.Resolve(one with { Mods = [backslash] }, [nativeStem])[0], backslash))
+            throw new InvalidOperationException("Metadata alias extraction changed native filename separator rules.");
+
+        var first = row with { Id = "id:first", Name = "é", Filename = "first.jar", MetadataPath = Metadata("é.pw.toml") };
+        var second = row with { Id = "id:second", Name = "Second", Filename = "second.jar", MetadataPath = Metadata("e\u0301.pw.toml") };
         var pair = one with { Mods = [first, second] };
         selected = UpdateTargetSelector.Resolve(pair, [second.Id, first.Id, second.Id]);
         if (selected.Length != 1 || !ReferenceEquals(selected[0], second))

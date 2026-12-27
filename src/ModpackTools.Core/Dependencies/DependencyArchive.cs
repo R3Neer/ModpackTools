@@ -12,20 +12,35 @@ public static class DependencyArchive
     public static PreparedDependency Prepare(string archivePath, string stagingParent, DependencyPackage package,
         DependencyArchiveLimits? limits = null, CancellationToken cancellation = default)
     {
-        ArgumentNullException.ThrowIfNull(package);
+        archivePath = Path.GetFullPath(archivePath);
+        DirectoryIdentity.GuardAncestors(archivePath);
         limits ??= new();
+        using var input = TransactionFiles.OpenSeekableRead(archivePath, limits.MaximumArchiveBytes);
+        return Prepare(input, archivePath, stagingParent, package, limits, cancellation);
+    }
+
+    internal static PreparedDependency PrepareBundled(string stagingParent, CancellationToken cancellation)
+    {
+        using var input = typeof(DependencyArchive).Assembly.GetManifestResourceStream("ModpackTools.Packwiz.zip")
+            ?? throw new DomainException("Dependency.BundleUnavailable", "This build does not include Packwiz",
+                "install the native distribution or use modpack config set packwiz <executable>", "ObjectNotFound");
+        return Prepare(input, DependencyPackage.PackwizUri.ToString(), stagingParent, DependencyPackage.Packwiz, new(), cancellation);
+    }
+
+    private static PreparedDependency Prepare(Stream input, string archivePath, string stagingParent, DependencyPackage package,
+        DependencyArchiveLimits limits, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(package);
         if (limits.MaximumArchiveBytes <= 0 || limits.MaximumExpandedBytes <= 0 || limits.MaximumLicenseBytes <= 0 || limits.MaximumEntries <= 0)
             throw Error("InvalidPolicy", "Dependency archive quotas must be positive", archivePath);
         if (string.IsNullOrWhiteSpace(package.Version) || package.Version.Length > 64 || !HashValue(package.ArchiveSha256) || !HashValue(package.ExecutableSha256)
             || !Leaf(package.Executable) || !Leaf(package.License) || StringComparer.OrdinalIgnoreCase.Equals(package.Executable, package.License))
             throw Error("InvalidManifest", "Trusted dependency metadata is invalid", archivePath);
-        archivePath = Path.GetFullPath(archivePath); stagingParent = Path.GetFullPath(stagingParent);
+        stagingParent = Path.GetFullPath(stagingParent);
         string? stage = null; var stageOwned = false; var owned = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(archivePath);
-            using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-            WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
+            cancellation.ThrowIfCancellationRequested();
             if (input.Length > limits.MaximumArchiveBytes) throw Error("ArchiveLimit", "Dependency archive exceeds its byte quota", archivePath);
             if (!StringComparer.OrdinalIgnoreCase.Equals(package.ArchiveSha256, Hash(input, limits.MaximumArchiveBytes, cancellation)))
                 throw Error("ArchiveHashMismatch", "Downloaded Packwiz archive failed SHA-256 verification", archivePath, "SecurityError");
@@ -52,11 +67,11 @@ public static class DependencyArchive
             if (executable is null || license is null || license.Length == 0)
                 throw Error("ArchiveIncomplete", "Verified Packwiz archive does not contain the expected executable and license", archivePath);
             if (license.Length > limits.MaximumLicenseBytes) throw Error("ArchiveLimit", "Dependency license exceeds its byte quota", package.License);
-            WindowsProjectIdentity.GuardAncestors(stagingParent); System.IO.Directory.CreateDirectory(stagingParent);
-            using var parentIdentity = WindowsProjectIdentity.Open(stagingParent);
+            DirectoryIdentity.GuardAncestors(stagingParent); System.IO.Directory.CreateDirectory(stagingParent);
+            using var parentIdentity = DirectoryIdentity.Open(stagingParent);
             stage = Path.Combine(stagingParent, ".modpacktools-package-" + Guid.NewGuid().ToString("N"));
-            if (!WindowsDirectoryReservation.TryCreate(stage)) throw Error("StageCreateFailed", "Dependency staging directory could not be reserved", stage);
-            stageOwned = true; WindowsProjectIdentity.GuardAncestors(stage);
+            if (!DirectoryReservation.TryCreate(stage)) throw Error("StageCreateFailed", "Dependency staging directory could not be reserved", stage);
+            stageOwned = true; DirectoryIdentity.GuardAncestors(stage);
             var files = ImmutableArray.CreateBuilder<PreparedDependencyFile>();
             foreach (var entry in new[] { executable, license })
             {
@@ -79,13 +94,13 @@ public static class DependencyArchive
             {
                 try
                 {
-                    WindowsProjectIdentity.GuardAncestors(stage);
+                    DirectoryIdentity.GuardAncestors(stage);
                     var entries = System.IO.Directory.EnumerateFileSystemEntries(stage).Take(3).ToArray();
                     if (entries.Any(path => !owned.ContainsKey(path))) throw new IOException("Dependency stage contains an unexpected file; retained: " + stage);
                     foreach (var pair in owned)
                         if (File.Exists(pair.Key) && (pair.Value is null || !StringComparer.Ordinal.Equals(pair.Value, TransactionFiles.Hash(pair.Key, limits.MaximumExpandedBytes))))
                             throw new IOException("Dependency stage file could not be verified for cleanup: " + pair.Key);
-                    foreach (var path in owned.Keys) { WindowsProjectIdentity.GuardAncestors(path); File.Delete(path); }
+                    foreach (var path in owned.Keys) { DirectoryIdentity.GuardAncestors(path); File.Delete(path); }
                     System.IO.Directory.Delete(stage, recursive: false);
                 }
                 catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException or DomainException)

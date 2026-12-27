@@ -48,6 +48,23 @@ internal static class ContentClassificationContracts
             }
             catch (DomainException error) when (error.Id == "ModpackTools.Transaction.UnsafeConfigurationDirectory") { }
             Assert(Fingerprint() == before && !Directory.Exists(Path.Combine(root, "configuration")), "unsafe configuration rejected before effects");
+            var variant = Path.Combine(directory, "Pack with spaces");
+            if (Directory.Exists(variant))
+            {
+                try
+                {
+                    _ = await ContentClassification.ExecuteAsync(project, request, variant, state, now);
+                    throw new Exception("A case alias of the protected project accepted a cache write.");
+                }
+                catch (DomainException error) when (error.Id == "ModpackTools.Transaction.UnsafeConfigurationDirectory") { }
+            }
+            else
+            {
+                Directory.CreateDirectory(variant);
+                var other = await ContentClassification.ExecuteAsync(project, request with { DryRun = true }, variant, state, now);
+                Assert(!other.Applied && other.Changes.Length == 1, "case-distinct sibling configuration must remain usable");
+            }
+            Assert(Fingerprint() == before, "case validation must leave project bytes intact");
             string Fingerprint() => SourceFingerprint.All(SourceTree.Read(root));
             Task<ModpackTools.Core.Transactions.TransactionResult<string>> Execute(ContentClassificationRequest value)
                 => ContentClassification.ExecuteAsync(project, value, config, state, now);

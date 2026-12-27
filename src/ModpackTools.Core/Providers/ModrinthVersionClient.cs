@@ -385,7 +385,7 @@ public sealed partial class ModrinthVersionClient : IAsyncDisposable
         var owned = false;
         try
         {
-            GuardPath(path, file: true);
+            GuardPath(path);
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 owned = true;
@@ -396,7 +396,7 @@ public sealed partial class ModrinthVersionClient : IAsyncDisposable
             }
             token.ThrowIfCancellationRequested();
             lock (sync) CheckBudget();
-            GuardPath(path, file: true);
+            GuardPath(path);
             File.Move(temporary, path, overwrite: true); owned = false;
         }
         finally
@@ -447,15 +447,9 @@ public sealed partial class ModrinthVersionClient : IAsyncDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         { lock (sync) diagnostics.Add(new("Metadata.ProviderCleanupFailed", path, exception.Message)); }
     }
-    private static void GuardPath(string path, bool file = false)
-    {
-        for (FileSystemInfo? entry = file ? new FileInfo(path) : new DirectoryInfo(path); entry is not null;
-            entry = entry is DirectoryInfo directory ? directory.Parent : ((FileInfo)entry).Directory)
-        {
-            if (!string.IsNullOrEmpty(entry.LinkTarget))
-                throw new DomainException("Metadata.LinkedCachePath", "Provider cache path is linked", "use a regular private cache directory", "InvalidData", entry.FullName);
-        }
-    }
+    private static void GuardPath(string path) =>
+        ProviderCachePath.Guard(path, "Metadata.LinkedCachePath", "Provider cache path is linked");
+
     private static DomainException Resource(string target, string? detail = null) => new("Metadata.ProviderRequestLimit", "Provider acquisition exceeds its resource limits",
         "narrow the requested batch or use explicit bounded quotas", "LimitsExceeded", target, details: detail);
     private static DomainException Invalid(string detail) => new("Metadata.InvalidProviderResponse", "Provider response does not contain valid requested version metadata",

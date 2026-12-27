@@ -1,4 +1,5 @@
 using System.Text;
+using ModpackTools.Core.Transactions;
 
 namespace ModpackTools.Core.Data;
 
@@ -8,7 +9,7 @@ internal static class TextFile
 
     public static string Read(string path, out long byteCount)
     {
-        using var file = File.OpenRead(path);
+        using var file = OperatingSystem.IsWindows() ? File.OpenRead(path) : TransactionFiles.OpenRead(path);
         using var bytes = new MemoryStream();
         var buffer = new byte[8192];
         int count;

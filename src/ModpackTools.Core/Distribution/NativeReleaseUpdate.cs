@@ -13,10 +13,10 @@ public static class NativeReleaseUpdate
         Action<NativePackageProgress>? progress = null, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(release);
-        var asset = release.Asset ?? throw Error("MissingNativeAsset", "The selected release has no native Windows x64 package", release.Url);
+        var asset = release.Asset ?? throw Error("MissingNativeAsset", $"The selected release has no native {HostPlatform.Rid} package", release.Url);
         // Public records are values, not authentication. Revalidate the complete
         // selected identity before letting any field become a download authority.
-        var expectedName = "ModpackTools-Native-win-x64-" + release.Version + ".zip";
+        var expectedName = NativePackageManifest.ArchiveName(release.Version);
         if (release.Tag != "v" + release.Version || !Version.TryParse(release.Version, out var version) || version.Build < 0 || version.Revision >= 0 || version.ToString() != release.Version
             || release.Url != "https://github.com/R3Neer/ModpackTools/releases/tag/" + release.Tag
             || asset.Name != expectedName || asset.Url != "https://github.com/R3Neer/ModpackTools/releases/download/" + release.Tag + "/" + expectedName
@@ -29,8 +29,8 @@ public static class NativeReleaseUpdate
             if (NativeInstallationControl.Read(Path.Combine(root, "control"))?.Generation != expectedGeneration)
                 throw Error("GenerationChanged", "Installation changed before its update download started", root);
         }
-        using var temporary = WindowsProjectIdentity.Open(FileTreeTransaction.CanonicalFutureDirectory(Path.GetTempPath()));
-        if (temporary.Value.CanonicalRoot.Equals(root, StringComparison.OrdinalIgnoreCase) || TransactionFiles.IsBelow(temporary.Value.CanonicalRoot, root))
+        using var temporary = DirectoryIdentity.Open(FileTreeTransaction.CanonicalFutureDirectory(Path.GetTempPath()));
+        if (temporary.Value.CanonicalRoot.Equals(root, HostPlatform.PathComparison) || TransactionFiles.IsBelow(temporary.Value.CanonicalRoot, root))
             throw Error("UnsafePreparation", "Update download must remain outside the application tree", temporary.Value.CanonicalRoot);
         DownloadedDependency? downloaded = null; NativeInstallationResult? result = null; Exception? primary = null;
         try
@@ -60,12 +60,12 @@ public static class NativeReleaseUpdate
             {
                 try
                 {
-                    temporary.AssertCurrent(); WindowsProjectIdentity.GuardAncestors(downloaded.Path);
-                    if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(downloaded.Path), temporary.Value.CanonicalRoot))
+                    temporary.AssertCurrent(); DirectoryIdentity.GuardAncestors(downloaded.Path);
+                    if (!string.Equals(Path.GetDirectoryName(downloaded.Path), temporary.Value.CanonicalRoot, HostPlatform.PathComparison))
                         throw Error("DownloadChanged", "Downloaded archive escaped its owned temporary parent", downloaded.Path);
                     using (var input = new FileStream(downloaded.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                     {
-                        WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, downloaded.Length, downloaded.Path, defaultStreamOnly: true);
+                        DirectoryIdentity.AssertStreamBytes(input.SafeFileHandle, downloaded.Length, downloaded.Path, defaultStreamOnly: true);
                         if (input.Length != downloaded.Length || NativePackageArchive.Copy(input, Stream.Null, downloaded.Length, CancellationToken.None) != downloaded.Sha256)
                             throw Error("DownloadChanged", "Downloaded archive changed before cleanup", downloaded.Path);
                     }

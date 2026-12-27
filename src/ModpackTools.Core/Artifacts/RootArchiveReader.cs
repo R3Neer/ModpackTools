@@ -26,7 +26,7 @@ public static class RootArchiveReader
         Validate(limits);
         try
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var file = ArchiveInput.Open(path);
             ArchivePreflight.Validate(file, limits.Archive);
             using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
             return ReadOpened(archive, loader, limits);

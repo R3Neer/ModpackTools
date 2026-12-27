@@ -30,10 +30,42 @@ internal static class CategoryCacheWriteContracts
             }
             CategoryReferenceCache.Write(directory, view, clock, new(original.Length));
             Expect(() => CategoryReferenceCache.Write(directory, view, clock, new(original.Length - 1)), "Metadata.CategoryCacheWriteLimitExceeded");
-            using (var locked = new FileStream(written.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            if (OperatingSystem.IsWindows())
+            {
+                using var locked = new FileStream(written.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
                 Expect(() => CategoryReferenceCache.Write(directory, view, clock), "Metadata.CategoryCacheWriteFailed");
+            }
+            else
+            {
+                using (var open = new FileStream(written.Path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    CategoryReferenceCache.Write(directory, view, clock.AddMinutes(1));
+                    var originalHandle = new byte[original.Length];
+                    open.ReadExactly(originalHandle);
+                    if (!originalHandle.SequenceEqual(original) || File.ReadAllBytes(written.Path).SequenceEqual(original))
+                        throw new InvalidOperationException("Replacing an open POSIX category cache changed its original handle.");
+                }
+                CategoryReferenceCache.Write(directory, view, clock);
+            }
             if (!File.ReadAllBytes(written.Path).SequenceEqual(original) || Directory.EnumerateFiles(directory, "*.tmp").Any())
                 throw new InvalidOperationException("Failed category write changed old bytes or leaked a temporary.");
+
+            var preserved = written.Path + ".preserved";
+            File.Move(written.Path, preserved);
+            Directory.CreateDirectory(written.Path);
+            try
+            {
+                Expect(() => CategoryReferenceCache.Write(directory, view, clock), "Metadata.CategoryCacheWriteFailed");
+                if (!File.ReadAllBytes(preserved).SequenceEqual(original) ||
+                    !Directory.Exists(written.Path) || Directory.EnumerateFiles(directory, "*.tmp").Any())
+                    throw new InvalidOperationException("Blocked publication changed existing contents or leaked a temporary.");
+            }
+            finally
+            {
+                Directory.Delete(written.Path);
+                File.Move(preserved, written.Path);
+            }
+
             CategoryReferenceCache.Write(directory, view with { Categories = [], DefinedCategoryCount = 0 }, clock);
             using var empty = JsonDocument.Parse(File.ReadAllBytes(written.Path));
             if (empty.RootElement.GetProperty("Categories").GetArrayLength() != 0)

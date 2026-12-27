@@ -10,20 +10,28 @@ public sealed record NativePackageFile(string Path, long Length, string Sha256);
 public sealed record NativePackageManifest(int SchemaVersion, string Product, string Rid, string Version,
     int CoreProtocol, int BootstrapProtocol, string BuildId, ImmutableArray<NativePackageFile> Files)
 {
+    internal static string CoreFile { get; } = HostPlatform.Executable("modpacktools");
+    internal static string LauncherFile { get; } = HostPlatform.Executable("modpack");
+    internal static string SetupFile { get; } = HostPlatform.Executable("modpacktools-setup");
+
     public static ImmutableArray<string> PayloadPaths { get; } = new[]
     {
-        "modpacktools.exe", "modpack.exe", "modpacktools-setup.exe", "cli.nu",
+        CoreFile, LauncherFile, SetupFile, "cli.nu",
         "Nushell/modpack.nu", "Nushell/Native-Presentation.nu", "Nushell/Native-Views.nu", "Nushell/Render-Native.nu",
         "presentation/r3cli/mod.nu", "presentation/r3cli/resources.json", "presentation/r3cli/LICENSE",
         "presentation/r3cli/hashes.json", "presentation/r3cli/manifest.json", "LICENSE",
         "licenses/Tomlyn.txt", "licenses/Newtonsoft.Json.txt", "README.md"
     }.Order(StringComparer.Ordinal).ToImmutableArray();
 
+    internal static bool IsExecutable(string path) => path == CoreFile || path == LauncherFile || path == SetupFile;
+
+    internal static string ArchiveName(string version) => $"ModpackTools-Native-{HostPlatform.Rid}-{version}.zip";
+
     public static NativePackageManifest Create(string version, IEnumerable<NativePackageFile> files)
     {
         var ordered = files.OrderBy(file => file.Path, StringComparer.Ordinal)
             .Select(file => file with { Sha256 = file.Sha256.ToUpperInvariant() }).ToImmutableArray();
-        var manifest = new NativePackageManifest(1, "ModpackTools.Native", "win-x64", version, 1, 1, new string('0', 64), ordered);
+        var manifest = new NativePackageManifest(1, "ModpackTools.Native", HostPlatform.Rid, version, 1, 1, new string('0', 64), ordered);
         manifest.Validate(checkIdentity: false);
         return manifest with { BuildId = manifest.Identity() };
     }
@@ -36,7 +44,7 @@ public sealed record NativePackageManifest(int SchemaVersion, string Product, st
 
     public void Validate(bool checkIdentity = true)
     {
-        if (SchemaVersion != 1 || Product != "ModpackTools.Native" || Rid != "win-x64" || CoreProtocol != 1 || BootstrapProtocol != 1
+        if (SchemaVersion != 1 || Product != "ModpackTools.Native" || Rid != HostPlatform.Rid || CoreProtocol != 1 || BootstrapProtocol != 1
             || string.IsNullOrWhiteSpace(Version) || Version.Length > 64 || Version.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '+')
             || !HashValue(BuildId) || Files.IsDefault || Files.Length != PayloadPaths.Length)
             throw Error("InvalidManifest", "Native package identity or protocol is invalid");

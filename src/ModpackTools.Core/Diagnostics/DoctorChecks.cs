@@ -11,17 +11,20 @@ public static partial class Doctor
 {
     private static DoctorCheck Minecraft(CancellationToken cancellation)
     {
-        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var roaming = Environment.GetFolderPath(OperatingSystem.IsWindows()
+            ? Environment.SpecialFolder.ApplicationData : Environment.SpecialFolder.UserProfile);
         if (string.IsNullOrWhiteSpace(roaming)) return new("OPTIONAL", "warn", "Minecraft Java", "Not detected", "The standard application-data directory is unavailable.", []);
-        var minecraft = Path.Combine(roaming, ".minecraft"); var directory = Path.Combine(minecraft, "versions"); var count = 0; var entries = 0;
+        var minecraft = OperatingSystem.IsMacOS() ? Path.Combine(roaming, "Library", "Application Support", "minecraft")
+            : Path.Combine(roaming, ".minecraft");
+        var directory = Path.Combine(minecraft, "versions"); var count = 0; var entries = 0;
         try
         {
-            WindowsProjectIdentity.GuardAncestors(directory);
+            DirectoryIdentity.GuardAncestors(directory);
             if (Directory.Exists(directory))
                 foreach (var version in new DirectoryInfo(directory).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = false }))
                 {
                     cancellation.ThrowIfCancellationRequested(); if (++entries > 100000) throw new FormatException("Minecraft version discovery exceeds its directory quota.");
-                    var path = Path.Combine(version.FullName, version.Name + ".json"); WindowsProjectIdentity.GuardAncestors(path);
+                    var path = Path.Combine(version.FullName, version.Name + ".json"); DirectoryIdentity.GuardAncestors(path);
                     if (File.Exists(path)) count++;
                 }
             if (count != 0) return new("OPTIONAL", "pass", "Minecraft Java", count == 1 ? "1 installed version" : $"{count} installed versions", minecraft, []);
