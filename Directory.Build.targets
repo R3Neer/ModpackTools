@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <ModpackToolsPosixSource>$(MSBuildThisFileDirectory)src/ModpackTools.Core/Transactions/posix-create.c</ModpackToolsPosixSource>
+    <ModpackToolsPosixSpawnSource>$(MSBuildThisFileDirectory)src/ModpackTools.Core/Processes/posix-spawn.c</ModpackToolsPosixSpawnSource>
     <ModpackToolsPosixSharedExtension Condition="$([MSBuild]::IsOSPlatform('OSX'))">dylib</ModpackToolsPosixSharedExtension>
     <ModpackToolsPosixSharedExtension Condition="$([MSBuild]::IsOSPlatform('Linux'))">so</ModpackToolsPosixSharedExtension>
     <ModpackToolsPosixSharedFlag Condition="$([MSBuild]::IsOSPlatform('OSX'))">-dynamiclib</ModpackToolsPosixSharedFlag>
@@ -10,21 +11,24 @@
           Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'osx-arm64')">
     <PropertyGroup>
       <ModpackToolsPosixObject>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'modpacktools-posix.o'))</ModpackToolsPosixObject>
+      <ModpackToolsPosixSpawnObject>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'modpacktools-posix-spawn.o'))</ModpackToolsPosixSpawnObject>
     </PropertyGroup>
     <ItemGroup>
       <DirectPInvoke Include="ModpackTools.Posix" />
       <NativeLibrary Include="&quot;$(ModpackToolsPosixObject)&quot;" />
+      <NativeLibrary Include="&quot;$(ModpackToolsPosixSpawnObject)&quot;" />
     </ItemGroup>
   </Target>
   <Target Name="CompileModpackToolsPosix" BeforeTargets="LinkNative" DependsOnTargets="PrepareModpackToolsPosix"
           Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'osx-arm64')"
-          Inputs="$(ModpackToolsPosixSource)" Outputs="$(ModpackToolsPosixObject)">
+          Inputs="$(ModpackToolsPosixSource);$(ModpackToolsPosixSpawnSource)" Outputs="$(ModpackToolsPosixObject);$(ModpackToolsPosixSpawnObject)">
     <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC -c &quot;$(ModpackToolsPosixSource)&quot; -o &quot;$(ModpackToolsPosixObject)&quot;" />
+    <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC -c &quot;$(ModpackToolsPosixSpawnSource)&quot; -o &quot;$(ModpackToolsPosixSpawnObject)&quot;" />
   </Target>
   <Target Name="BuildModpackToolsPosixForManagedRun" AfterTargets="Build"
           Condition="'$(ModpackToolsPosixSharedExtension)' != '' and ('$(MSBuildProjectName)' == 'ModpackTools.Cli' or '$(MSBuildProjectName)' == 'ModpackTools.Launcher' or '$(MSBuildProjectName)' == 'ModpackTools.Setup' or '$(MSBuildProjectName)' == 'CoreContracts')"
-          Inputs="$(ModpackToolsPosixSource)" Outputs="$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)">
+          Inputs="$(ModpackToolsPosixSource);$(ModpackToolsPosixSpawnSource)" Outputs="$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)">
     <!-- Kept beside the managed apphost for dotnet run; Native AOT links its own object. -->
-    <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC $(ModpackToolsPosixSharedFlag) &quot;$(ModpackToolsPosixSource)&quot; -o &quot;$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)&quot;" />
+    <Exec Command="cc -std=c11 -Wall -Wextra -Werror -fPIC $(ModpackToolsPosixSharedFlag) &quot;$(ModpackToolsPosixSource)&quot; &quot;$(ModpackToolsPosixSpawnSource)&quot; -o &quot;$(TargetDir)libModpackTools.Posix.$(ModpackToolsPosixSharedExtension)&quot;" />
   </Target>
 </Project>

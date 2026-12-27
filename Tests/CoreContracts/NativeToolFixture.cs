@@ -62,6 +62,12 @@ internal static class NativeToolFixture
                 for (var index = 0; index < 32; index++) { Console.Out.Write(new string('o', 8192)); Console.Error.Write(new string('e', 8192)); }
                 return 0;
             case "split-quota": Console.Out.Write("12345678"); Console.Error.Write("12345678"); return 0;
+            case "detached-viewer-driver":
+                WindowsProcess.StartDetached(Environment.ProcessPath!, "--tool-fixture", "detached-viewer", args[1]);
+                Console.WriteLine("{\"detached\":true}");
+                return 0;
+            case "detached-viewer":
+                return RunDetachedViewer(args[1]);
             case "report-linux-guard":
                 int helper = GetParentProcess();
                 Console.WriteLine($"{helper} {NativeToolContracts.FindLinuxGuard(helper, Environment.ProcessId)}");
@@ -115,6 +121,20 @@ internal static class NativeToolFixture
             case "zero-invalid": return 0;
             default: return 9;
         }
+    }
+
+    private static int RunDetachedViewer(string directory)
+    {
+        WritePid(Path.Combine(directory, "viewer.pid"), Environment.ProcessId);
+        using var input = Console.OpenStandardInput();
+        if (input.ReadByte() != -1) return 7;
+        Console.WriteLine("viewer stdout");
+        Console.Error.WriteLine("viewer stderr");
+        File.WriteAllText(Path.Combine(directory, "viewer.ready"), "standard streams closed");
+        var wait = Stopwatch.StartNew();
+        while (!File.Exists(Path.Combine(directory, "viewer.release")) && wait.Elapsed < TimeSpan.FromSeconds(15))
+            Thread.Sleep(20);
+        return 0;
     }
 
     private static IDisposable StartFixture(string mode, bool redirect)

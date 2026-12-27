@@ -48,6 +48,26 @@ public sealed partial class WindowsProcess : IDisposable
         catch { child.Dispose(); throw; }
     }
 
+    /// <summary>Starts a process with all three standard streams connected to the null device.</summary>
+    public static void StartDetached(string executable, params string[] arguments)
+    {
+        if (!Path.IsPathFullyQualified(executable) || executable.Contains('\0'))
+            throw new ArgumentException("Detached startup requires an absolute executable", nameof(executable));
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (arguments.Any(value => value is null || value.Contains('\0')))
+            throw new ArgumentException("Process arguments cannot be null or contain NUL", nameof(arguments));
+        if (!OperatingSystem.IsWindows())
+        {
+            StartDetachedUnix(executable, arguments);
+            return;
+        }
+
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var child = new WindowsProcess { StartInfo = start };
+        _ = child.StartWindows(start, discardStreams: true);
+    }
+
     public bool Start()
     {
         if (process is not null) throw new InvalidOperationException("Process already started");
@@ -73,7 +93,7 @@ public sealed partial class WindowsProcess : IDisposable
         }
     }
 
-    private unsafe bool StartWindows(ProcessStartInfo start)
+    private unsafe bool StartWindows(ProcessStartInfo start, bool discardStreams = false)
     {
         var command = string.Join(' ', new[] { start.FileName }.Concat(start.ArgumentList).Select(Quote));
         if (command.Length >= 32767) throw new Win32Exception(206, "Native command line exceeds the Windows Unicode limit");
@@ -106,10 +126,22 @@ public sealed partial class WindowsProcess : IDisposable
                 if (alias.Value.FileIdentity != workingDirectory.Value.FileIdentity) throw new IOException("Short working directory identity differs from the requested directory");
             }
             startup.Flags = 0x100; // STARTF_USESTDHANDLES, including inherited Nu/CI pipes
-            startup.Input = ChildHandle(start.RedirectStandardInput, true, -10, out var parentInput);
-            startup.Output = ChildHandle(start.RedirectStandardOutput, false, -11, out var parentOutput);
-            startup.Error = ChildHandle(start.RedirectStandardError, false, -12, out var parentError);
-            var inherited = new[] { startup.Input, startup.Output, startup.Error }.Where(value => value != 0 && value != -1).ToArray();
+            SafeFileHandle? parentInput = null, parentOutput = null, parentError = null;
+            if (discardStreams)
+            {
+                var security = new SecurityAttributes { Length = (uint)sizeof(SecurityAttributes), Inherit = 1 };
+                var nul = OpenNullDevice(@"\\.\NUL", 0xC0000000, 3, in security, 3, 0, 0);
+                pipes.Add(nul);
+                if (nul.IsInvalid) throw LastError();
+                startup.Input = startup.Output = startup.Error = nul.DangerousGetHandle();
+            }
+            else
+            {
+                startup.Input = ChildHandle(start.RedirectStandardInput, true, -10, out parentInput);
+                startup.Output = ChildHandle(start.RedirectStandardOutput, false, -11, out parentOutput);
+                startup.Error = ChildHandle(start.RedirectStandardError, false, -12, out parentError);
+            }
+            var inherited = new[] { startup.Input, startup.Output, startup.Error }.Where(value => value != 0 && value != -1).Distinct().ToArray();
             if (inherited.Length != 0)
             {
                 nuint size = 0;
@@ -211,6 +243,8 @@ public sealed partial class WindowsProcess : IDisposable
     }
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static unsafe partial int CreateProcessW(string application, char* command, nint processAttributes, nint threadAttributes, int inherit, uint flags, char* environment, string directory, in Startup startup, out ProcessInformation information);
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial SafeFileHandle OpenNullDevice(string path, uint access, uint share, in SecurityAttributes security, uint disposition, uint flags, nint template);
     [LibraryImport("kernel32.dll", SetLastError = true)] private static partial int CreatePipe(out SafeFileHandle read, out SafeFileHandle write, in SecurityAttributes security, uint size);
     [LibraryImport("kernel32.dll", SetLastError = true)] private static partial int SetHandleInformation(SafeFileHandle handle, uint mask, uint flags);
     [LibraryImport("kernel32.dll", SetLastError = true)] private static partial int InitializeProcThreadAttributeList(nint list, int count, uint flags, ref nuint size);

@@ -116,6 +116,8 @@ internal static class NativeToolContracts
             Assert(result.ExitCode == 0, "short-lived tool completes with a descendant that closed the protocol pipes");
             await AssertStoppedAsync(successful);
 
+            await VerifyDetachedViewerAsync(executable, Directory.CreateDirectory(Path.Combine(root, "visible 雪")).FullName);
+
             if (!OperatingSystem.IsWindows())
             {
                 await VerifyAbruptDeathAsync(executable, Directory.CreateDirectory(Path.Combine(root, "lost caller")).FullName, killHelper: false);
@@ -292,6 +294,45 @@ internal static class NativeToolContracts
             cancellation.Cancel();
             if (worker > 1 && ReadLinuxState(worker)?.State == 'T') KillFixture(worker);
         }
+    }
+
+    private static async Task VerifyDetachedViewerAsync(string executable, string directory)
+    {
+        var marker = Path.Combine(directory, "viewer.ready");
+        using var driver = WindowsProcess.StartNew(new(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            ArgumentList = { "--tool-fixture", "detached-viewer-driver", directory }
+        });
+        var stdout = driver.StandardOutput.ReadToEndAsync();
+        var stderr = driver.StandardError.ReadToEndAsync();
+        int viewer = 0;
+        try
+        {
+            await Task.WhenAll(stdout, stderr, driver.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert(driver.ExitCode == 0 && stdout.Result == "{\"detached\":true}" + Environment.NewLine && stderr.Result.Length == 0,
+                "the viewer cannot write to or keep the caller's protocol pipes open");
+            await WaitAsync(() => File.Exists(marker), "the viewer used all three standard streams after detaching");
+            viewer = ReadPid(directory, "viewer.pid");
+            Assert(viewer > 1 && !Stopped(viewer), "the viewer still runs after the caller exits");
+        }
+        finally
+        {
+            driver.StandardInput.Close();
+            File.WriteAllText(Path.Combine(directory, "viewer.release"), "");
+            if (!driver.HasExited) driver.Kill(entireProcessTree: true);
+            if (viewer == 0) viewer = ReadPid(directory, "viewer.pid");
+            if (viewer > 1) await WaitAsync(() => Stopped(viewer), "the detached fixture exited");
+        }
+        try
+        {
+            WindowsProcess.StartDetached(Path.Combine(directory, "missing viewer.exe"));
+            throw new Exception("A detached viewer start failure was accepted");
+        }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 
     private static void KillFixture(int pid)

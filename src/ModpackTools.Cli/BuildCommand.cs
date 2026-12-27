@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ModpackTools.Core;
 using ModpackTools.Core.Build;
 using ModpackTools.Core.Data;
@@ -27,27 +26,19 @@ internal static class BuildCommand
             configurationDirectory, state, DateTimeOffset.UtcNow, ResolveTool, Environment.ProcessPath!, cancellation: cancellation, prepareOutput: output.PrepareAsync).ConfigureAwait(false);
         if (switches.ContainsKey("open") && !dryRun)
         {
-            try { using var process = WindowsProcess.StartNew(RevealArchive(result.Result.Path)); }
-            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or DomainException)
+            // The archive is committed. A desktop failure adds a warning to that receipt.
+            try { DesktopOpener.Reveal(result.Result.Path); }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
+                or InvalidOperationException or NotSupportedException or UnauthorizedAccessException or DomainException)
             {
                 result = result with
                 {
                     Diagnostics = result.Diagnostics.Add(new TransactionDiagnostic("Build.OpenFailed", result.Result.Path,
-                error is DomainException domain ? domain.Id + ": " + domain.Message + "; " + domain.Details : error.Message))
+                        error is DomainException domain ? domain.Id + ": " + domain.Message + " " + domain.Details : error.Message))
                 };
             }
         }
         return output.Finish(result);
         PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
-    }
-
-    private static ProcessStartInfo RevealArchive(string path)
-    {
-        if (OperatingSystem.IsWindows())
-            return new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
-            { UseShellExecute = false, ArgumentList = { "/select," + path } };
-        if (OperatingSystem.IsMacOS())
-            return new("/usr/bin/open") { UseShellExecute = false, ArgumentList = { "-R", path } };
-        return new("/usr/bin/xdg-open") { UseShellExecute = false, ArgumentList = { Path.GetDirectoryName(path)! } };
     }
 }
