@@ -1,4 +1,5 @@
 using ModpackTools.Core.Diagnostics;
+using ModpackTools.Core.Graph;
 using ModpackTools.Core.Inventory;
 using R3Cli;
 using static ModpackTools.Cli.Presentation.HumanViews;
@@ -11,31 +12,63 @@ internal static class ContentViews
     {
         var view = inventory.Selection;
         yield return new Title(Line(inventory.Project.Name ?? inventory.Project.Id));
-        if (view.Mods.IsEmpty && view.Shaders.IsEmpty && view.ActiveResources.IsEmpty && view.InactiveResources.IsEmpty)
+        foreach (var item in Health(inventory.Health)) yield return item;
+        if (!view.Selection.Filters.IsEmpty)
+            yield return new Field("Filters", string.Join(" · ", view.Selection.Filters.Select(Line)));
+        yield return new Field("Matches", view.Selection.TotalMatches);
+        if (view.Selection.TotalMatches == 0)
+        {
             yield return new Info("No matching content.");
+            yield break;
+        }
+        foreach (var item in InventoryRows(view, selectable: true)) yield return item;
+        if (!view.References.IsEmpty)
+            yield return new Info("Use these numbers with commands for installed content. To add content by number, use the results from content search.");
+    }
+
+    private static IEnumerable<IComponent> InventoryRows(NumberedInventorySelection view, bool selectable)
+    {
         foreach (var group in InventoryPresentation.Group(view))
         {
-            yield return new Section(Line(group.Name), group.Rows.Length,
-                new Table(["#", "Mod", "Side", "Source", "Pinned"], group.Rows.Select(row =>
+            yield return EntrySection($"Mods · {Line(group.Name)}", group.Rows.Length, selectable,
+                ["Mod", "Side", "Source", "Pinned"], group.Rows.Select(row =>
                 {
                     var mod = view.Mods[row.Index];
                     var name = row.InvalidCategory is null ? mod.Item.Name : $"{mod.Item.Name} (unknown category {row.InvalidCategory})";
                     return new Row(mod.Number, name, row.Side, mod.Item.Source.ToString(), mod.Item.Pinned == true ? "yes" : "");
-                })));
+                }));
         }
         if (!view.ActiveResources.IsEmpty)
-            yield return new Section("Active resource packs", view.ActiveResources.Length,
-                new Table(["#", "Resource pack", "Priority"], view.ActiveResources.Select(row =>
-                    new Row(row.Number, row.Item.Name, row.Item.Priority))));
-        if (!view.InactiveResources.IsEmpty) yield return Files("Inactive resource packs", view.InactiveResources);
-        if (!view.Shaders.IsEmpty) yield return Files("Shaders", view.Shaders);
-        foreach (var item in HealthDisplay.Read(inventory.Health, false, new(), compact: true))
-            yield return Status(item.Status, item.Text);
+            yield return EntrySection("Active resource packs", view.ActiveResources.Length, selectable,
+                ["Resource pack", "Priority", "Source"], view.ActiveResources.Select(row =>
+                    new Row(row.Number, row.Item.Name, row.Item.Priority, row.Item.Source switch
+                    {
+                        ActiveResourceSource.Builtin => "Built-in",
+                        ActiveResourceSource.Missing => "File not found",
+                        _ => row.Item.Source.ToString()
+                    })));
+        if (!view.InactiveResources.IsEmpty)
+            yield return Files("Inactive resource packs", view.InactiveResources, selectable);
+        if (!view.Shaders.IsEmpty) yield return Files("Shaders", view.Shaders, selectable);
     }
 
-    private static Section Files(string title, IEnumerable<NumberedPhysical> files) =>
-        new(title, new Table(["#", "Name", "Source", "Filename"], files.Select(row =>
-            new Row(row.Number, row.Item.Name, row.Item.Source.ToString(), row.Item.Filename))));
+    private static Section Files(string title, IReadOnlyCollection<NumberedPhysical> files, bool selectable) =>
+        EntrySection(title, files.Count, selectable, ["Name", "Source", "Filename"], files.Select(row =>
+            new Row(row.Number, row.Item.Name, row.Item.Source.ToString(), row.Item.Filename)));
+
+    private static Section EntrySection(string title, int count, bool selectable, string[] headers, IEnumerable<Row> entries) =>
+        new(title, count, new Table(selectable ? ["#", .. headers] : headers,
+            selectable ? entries : entries.Select(row => new Row(row.Values.Skip(1)))));
+
+    private static IEnumerable<IComponent> Health(GraphReport report)
+    {
+        var summary = report.Errors.Length > 0 ? $"{report.Errors.Length} dependency issues"
+            : report.Unknown.Length > 0 ? "Incomplete verification"
+            : report.Warnings.Length > 0 ? $"Verified with {report.Warnings.Length} warnings" : "Healthy";
+        yield return new Field("Health", summary);
+        foreach (var item in HealthDisplay.Read(report, false, new(), compact: true))
+            yield return Status(item.Status, item.Text);
+    }
 
     internal static IEnumerable<IComponent> Changes(ChangesView changes)
     {
@@ -76,12 +109,26 @@ internal static class ContentViews
         if (!result.DryRun)
         {
             yield return new Field("Bytes", result.Size);
-            yield return new Field("Duration", result.Duration);
-            if (view.ShowLog)
-                foreach (var line in result.Log) yield return new Text(line);
+            yield return new Field("Duration", $"{result.Duration.TotalSeconds:0.00} s");
+            var mods = result.Inventory.Mods;
+            int client = mods.Count(item => item.Side == "client");
+            int host = mods.Count(item => item.Side == "server");
+            int both = mods.Count(item => item.Side == "both");
+            yield return new Field("Mods", $"{mods.Length} ({client} client, {host} host, {both} both, {mods.Length - client - host - both} unknown)");
+            yield return new Field("Active resource packs", result.Inventory.ResourceView.Active.Length);
+            yield return new Field("Shaders", result.Inventory.Shaders.Length);
         }
-        foreach (var item in HealthDisplay.Read(result.Health, false, new(), compact: true))
-            yield return Status(item.Status, item.Text);
+        foreach (var item in Health(result.Health)) yield return item;
+        if (!result.DryRun)
+        {
+            if (view.ShowLog && !result.Log.IsEmpty)
+            {
+                yield return new Title("Packwiz log");
+                foreach (var line in result.Log) yield return new Text(line);
+            }
+            var inventory = InventoryReferences.Assign(InventorySelector.Select(result.Inventory, new()));
+            foreach (var item in InventoryRows(inventory, selectable: false)) yield return item;
+        }
         foreach (var item in Diagnostics(view.Diagnostics)) yield return item;
     }
 
@@ -91,6 +138,7 @@ internal static class ContentViews
         yield return new Field("Project", view.Project.Id);
         yield return new Field("Baseline", Line(view.Diff.BaselinePath));
         yield return new Field("Built", view.Diff.BaselineUtc.ToString("u"));
+        if (changes.Total != 0) yield return new Field("Differences", changes.Total);
         yield return Rows(["Change", "Kind", "Path"],
             changes.Added.Select(item => new Row("Added", item.Kind, item.Path))
             .Concat(changes.Removed.Select(item => new Row("Removed", item.Kind, item.Path)))

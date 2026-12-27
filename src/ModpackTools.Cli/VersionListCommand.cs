@@ -26,6 +26,6 @@ internal static class VersionListCommand
         using var output = new NativeOutputBuffer("Version list", "use a smaller provider version listing");
         using (var writer = new Utf8JsonWriter(output)) JsonSerializer.Serialize(writer, envelope, WireJsonContext.Default.VersionListEnvelope);
         cancellation.ThrowIfCancellationRequested();
-        return output.Finish(envelope.Data.Versions);
+        return output.Finish(envelope.Data);
     }
 }

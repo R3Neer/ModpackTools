@@ -10,10 +10,7 @@ internal static class HumanViews
     {
         HelpPresentation help => HelpPage.Describe(help),
         VersionInfo version => [new Text($"ModpackTools {version.Version}")],
-        ProjectList projects => [
-            new Field("Root", Line(projects.Root)),
-            Rows(["ID", "Name", "Minecraft", "Loader"], projects.Items.Select(item =>
-                new Row(item.Id, item.Name, item.Minecraft, item.Loader)), "No registered projects.")],
+        ProjectList projects => Projects(projects),
         SessionEnvelope session => Session(session),
         ProjectStatusData status => [
             .. Project(status.Project),
@@ -22,24 +19,19 @@ internal static class HumanViews
             new Field("Shaders", status.Summary.Shaders)],
         ProjectCreationPresentation created => [
             new Success($"Created project {created.Project.Id}."), .. Project(created.Project),
+            NextProjectCommand(created.Project),
             .. Diagnostics(created.Diagnostics)],
         ProjectRegistrationPresentation registered => [
             new Success($"Registered project {registered.Project.Id}."), .. Project(registered.Project),
-            .. registered.CreatedFiles.Select(path => new Field("Created", Line(path))), .. Diagnostics(registered.Diagnostics)],
+            .. registered.CreatedFiles.Select(path => new Field("Created", Line(path))),
+            NextProjectCommand(registered.Project), .. Diagnostics(registered.Diagnostics)],
         CategoryListData data => [
             new Title(Line(data.Categories.Project.Id)),
-            Rows(["#", "ID", "Category", "Mods"], data.Categories.Items.Select(item =>
-                new Row(item.Number, item.Id, item.Name, item.ModCount)), "No categories."),
+            Rows(["#", "ID", "Category", "Mods", "Order"], data.Categories.Items.Select(item =>
+                new Row(item.Number, item.Id, item.Name, item.ModCount, item.Order)), "No categories."),
             .. Diagnostics(data.Diagnostics)],
-        PublicSearch search => [
-            new Field("Search", Line(search.Query)), new Field("Matches", search.TotalHits),
-            Rows(["#", "Name", "Slug", "Author", "Downloads"], search.Results.Select(item =>
-                new Row(item.Number, item.Name, item.Slug, item.Author, item.Downloads)), "No matching content.")],
-        PublicVersionList versions => [
-            new Title(Line(versions.ItemName)),
-            Rows(["#", "Version", "Channel", "Published", "Installed"], versions.Items.Select(item =>
-                new Row(item.Number, item.Version, item.VersionType, item.Published, item.Installed ? "yes" : "")),
-                "No compatible versions.")],
+        SearchData search => Search(search),
+        VersionListData versions => Versions(versions),
         InitialConfiguration values => [
             new Success("Configuration saved."), new Field("Root", Line(values.Root)), new Field("Packwiz", Line(values.Packwiz ?? "auto")),
             new Info("Run modpack doctor to check your setup.")],
@@ -61,6 +53,69 @@ internal static class HumanViews
         new Field("Loader", Line($"{project.Loader} {project.LoaderVersion}".Trim())),
         new Field("Path", Line(project.Root))];
 
+    private static IComponent NextProjectCommand(PublicProject project) =>
+        new Info($"Run modpack -p {project.Id} project status to inspect this project.");
+
+    private static IEnumerable<IComponent> Projects(ProjectList projects)
+    {
+        yield return new Field("Root", Line(projects.Root));
+        if (projects.Items.Length == 0)
+        {
+            yield return new Info("No registered projects. Run modpack project create --help or modpack project register --help to get started.");
+            yield break;
+        }
+        yield return new Table(["ID", "Name", "Minecraft", "Loader"], projects.Items.Select(item =>
+            new Row(item.Id, item.Name, item.Minecraft, item.Loader)));
+    }
+
+    private static IEnumerable<IComponent> Search(SearchData data)
+    {
+        var search = data.Search;
+        yield return new Field("Query", Line(search.Query));
+        yield return new Field("Compatibility", data.Project is { } project
+            ? ProjectCompatibility(project) : "Any Minecraft version or loader");
+        yield return new Field("Type", Line(search.Type));
+        yield return new Field("Results", $"{search.Results.Length} shown of {search.TotalHits}");
+        if (search.Results.Length == 0)
+        {
+            yield return new Info(data.Project is null ? "No matching content." : "No compatible content matched the search.");
+            yield break;
+        }
+        foreach (var item in search.Results)
+        {
+            yield return new Text($"[{item.Number}] {Line(item.Name)} ({Line(item.Type)})");
+            yield return new Subtext($"ID {Line(item.Id)} · slug {Line(item.Slug)} · by {Line(item.Author)} · {item.Downloads} downloads");
+            if (!string.IsNullOrWhiteSpace(item.Description)) yield return new Subtext(Line(item.Description));
+        }
+        yield return new Info($"Run modpack -p {data.Project?.Id ?? "<project>"} content add <number> to install a result. Its ID or slug also works.");
+    }
+
+    private static IEnumerable<IComponent> Versions(VersionListData data)
+    {
+        var versions = data.Versions;
+        yield return new Field("Item", Line(versions.ItemName));
+        yield return new Field("Compatibility", ProjectCompatibility(data.Project));
+        yield return new Field("Type", Line(versions.ItemType));
+        yield return new Field("Compatible versions", versions.Items.Length);
+        if (versions.Items.Length == 0)
+        {
+            yield return new Info("No compatible versions.");
+            yield break;
+        }
+        foreach (var item in versions.Items)
+        {
+            var marker = item.Installed ? " (installed)" : item.Number == 1 ? " (latest)" : "";
+            yield return new Text($"[{item.Number}] {Line(item.Version)}{marker}");
+            yield return new Subtext(string.Join(" · ", new[] { item.VersionType, $"ID {item.Id}", item.Filename, item.Published }
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Select(Line)));
+        }
+        yield return new Info($"Run modpack -p {data.Project.Id} content update <content> --to <number> to select a version. An exact version ID also works.");
+    }
+
+    private static string ProjectCompatibility(PublicProject project) =>
+        string.Join(" · ", new[] { project.Id, project.Minecraft is { Length: > 0 } ? $"Minecraft {project.Minecraft}" : null, project.Loader }
+            .Where(value => !string.IsNullOrWhiteSpace(value)).Select(Line));
+
     private static IEnumerable<IComponent> Session(SessionEnvelope session)
     {
         if (session.Data.ActiveProject is not { } id)
@@ -80,24 +135,44 @@ internal static class HumanViews
         yield return new Field("Source", Line(update.Source));
         yield return update.Status switch
         {
-            "updated" or "current" => new Success(update.Notice),
+            "updated" => new Success($"ModpackTools {update.TargetVersion} installed and verified."),
+            "current" => new Success(update.Notice),
             "available" => new Info(string.IsNullOrWhiteSpace(update.Notice) ? "A verified update is available." : update.Notice),
             _ => new Warning(update.Notice)
         };
+        if (update.Status == "updated" && update.Notice.Length > 0) yield return new Info(update.Notice);
         if (update.Installation is { } installation)
+        {
             foreach (var diagnostic in installation.Diagnostics)
                 yield return new Warning($"{diagnostic.Code} · {diagnostic.Path} · {diagnostic.Message}");
+            if (installation.DiagnosticsOmitted > 0)
+                yield return new Warning($"{installation.DiagnosticsOmitted} additional installation diagnostics. Inspect the recovery state.");
+        }
     }
 
     private static IEnumerable<IComponent> Doctor(DoctorView view)
     {
         if (view.Repair is { } repair)
         {
-            if (repair.PackwizInstalled) yield return new Success("Installed verified Packwiz.");
+            if (repair.PackwizInstalled)
+                yield return new Success($"Installed verified Packwiz at {Line(repair.PackwizPath)}.");
             if (repair.ConfigurationUpdated) yield return new Success("Saved Packwiz configuration.");
-            if (repair.Project?.Applied == true) yield return new Success("Project repair applied.");
+            if (repair.Project is { } project)
+            {
+                if (project.Changes.IsEmpty) yield return new Info("No repairable project changes are required.");
+                else
+                {
+                    yield return project.Applied ? new Success($"Applied {project.Changes.Length} project changes.")
+                        : new Info($"{project.Changes.Length} planned project changes. No project changes applied.");
+                    yield return new Table(["Change", "Path"], project.Changes.Select(item =>
+                        new Row(item.Before is null ? "Add" : item.After is null ? "Remove" : "Change", item.Path)));
+                }
+            }
             foreach (var diagnostic in repair.Diagnostics)
+            {
                 yield return new Warning($"{diagnostic.Code} · {diagnostic.Path}\n{diagnostic.Message}\n{diagnostic.Details}".TrimEnd());
+                if (diagnostic.RetainedEvidence) yield return new Warning($"Recovery evidence retained at {Line(diagnostic.Path)}.");
+            }
         }
         foreach (var group in view.Report.Checks.GroupBy(item => item.Section))
         {
@@ -109,12 +184,23 @@ internal static class HumanViews
                 foreach (var detail in check.Items) yield return Status(detail.Status, detail.Text);
             }
         }
-        if (view.Review is { } review)
+        if (view.Review is { } review && view.Repair?.Project?.Applied != true)
         {
             yield return ContentViews.Plan(review.Items);
             foreach (var item in review.HealthItems) yield return Status(item.Status, item.Text);
         }
-        yield return new Text($"{view.Report.Failures} failures, {view.Report.Warnings} warnings");
+        var failures = view.Report.Failures;
+        var warnings = view.Report.Warnings;
+        if (failures == 0) yield return new Success("No known required issues were found.");
+        else
+        {
+            yield return new R3Cli.Failure($"{failures} required {(failures == 1 ? "issue needs" : "issues need")} attention.");
+            if (view.Repair is null) yield return new Info("Run modpack doctor --fix for repair options.");
+            if (view.Report.Checks.Any(item => item.Section == "PROJECT ROOT" && item.Label == "Root"
+                && item.Value is "Not configured" or "Directory does not exist"))
+                yield return new Info("Choose an existing project root with modpack config set root <directory>.");
+        }
+        if (warnings > 0) yield return new Warning($"{warnings} optional {(warnings == 1 ? "recommendation" : "recommendations")} or incomplete verification.");
     }
 
     internal static IEnumerable<IComponent> Diagnostics(PublicTransactionDiagnostic[]? diagnostics) =>

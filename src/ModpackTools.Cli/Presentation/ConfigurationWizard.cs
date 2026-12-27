@@ -21,7 +21,7 @@ internal static class ConfigurationWizard
         var path = Path.GetFullPath(root);
         if (!Directory.Exists(path))
             throw new DomainException("Configuration.InvalidRoot", "The project root must be an existing directory",
-                "run modpack config init with an existing directory", "ObjectNotFound", path);
+                "run modpack config init and enter an existing directory at the prompt", "ObjectNotFound", path);
 
         var tool = await terminal.ReadAsync($"Packwiz executable or auto [{current ?? "auto"}]", token);
         if (tool is null) throw Cancelled();

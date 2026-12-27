@@ -31,6 +31,6 @@ internal static class SearchCommand
         using var output = new NativeOutputBuffer("Search results", "use a smaller search result limit");
         using (var writer = new Utf8JsonWriter(output)) JsonSerializer.Serialize(writer, envelope, WireJsonContext.Default.SearchEnvelope);
         cancellation.ThrowIfCancellationRequested();
-        return output.Finish(envelope.Data.Search);
+        return output.Finish(envelope.Data);
     }
 }
