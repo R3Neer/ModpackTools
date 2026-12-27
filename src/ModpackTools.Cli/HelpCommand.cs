@@ -6,7 +6,11 @@ namespace ModpackTools.Cli;
 
 internal sealed record HelpItem(string Label, string Description);
 internal sealed record HelpEntry(string Name, string Group, string Summary, string Description,
-    string[] Usage, HelpItem[] Items, string[] Notes, string[] Examples);
+    [property: JsonPropertyOrder(1)] HelpItem[] Items, [property: JsonPropertyOrder(2)] string[] Notes,
+    [property: JsonPropertyOrder(3)] string[] Examples)
+{
+    public string[] Usage { get; } = [.. CommandRouter.Routes.Where(route => route.Name == Name).SelectMany(route => route.Usage)];
+}
 internal sealed record HelpCatalogue(string Product, string Version, string Description, string Invocation,
     string[] Groups, string[] Usage, [property: JsonPropertyName("global-items")] HelpItem[] GlobalItems,
     string[] Notes, HelpEntry[] Commands);

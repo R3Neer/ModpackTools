@@ -14,14 +14,18 @@ namespace ModpackTools.Cli;
 internal static class ContentListCommand
 {
     private const string Usage = "modpack content list [filters]";
-    private static readonly string[] ValueOptions = ["type", "category", "side", "source", "state", "match"];
 
-    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? projectId, string? activeProject,
-        string configurationDirectory, CancellationToken cancellation, bool includePresentation = false)
+    internal static async Task<CommandResult> RunAsync(CommandContext call, CancellationToken cancellation)
     {
-        var values = Parse(arguments.Skip(1).ToArray());
-        var effectiveId = ProjectSelection.EffectiveId(projectId, activeProject);
-        var project = ProjectSelection.Find(ProjectReader.Discover(ConfigurationReader.ReadRoot(configurationDirectory)), effectiveId);
+        var configurationDirectory = call.ConfigurationDirectory;
+        var (positionals, values) = call.Parse();
+        if (positionals.Count != 0)
+        {
+            call.RejectBareOptions(positionals);
+            throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", Usage,
+                targetData: positionals.Count == 1 ? new TextTarget(positionals[0]) : new TextListTarget([.. positionals]));
+        }
+        var project = call.SelectProject();
         ProjectStructure.Assert(project);
         cancellation.ThrowIfCancellationRequested();
         // Keep the raw view's lexical fields and error order. Health consumes semantic
@@ -40,7 +44,7 @@ internal static class ContentListCommand
         using (var writer = new Utf8JsonWriter(output, new() { MaxDepth = 256 }))
         {
             writer.WriteStartObject(); writer.WriteNumber("schema_version", 1); writer.WriteBoolean("ok", true);
-            writer.WriteString("command", command); Strings(writer, "arguments", arguments);
+            writer.WriteString("command", call.Name); Strings(writer, "arguments", call.Arguments);
             writer.WriteStartObject("data"); writer.WritePropertyName("project");
             JsonSerializer.Serialize(writer, PublicProject.From(project), WireJsonContext.Default.PublicProject);
             writer.WriteStartObject("summary"); writer.WriteNumber("mods", inventory.Mods.Length);
@@ -77,7 +81,7 @@ internal static class ContentListCommand
                 writer.WriteEndArray();
             }
             writer.WriteEndObject();
-            if (includePresentation)
+            if (call.IncludePresentation)
             {
                 writer.WritePropertyName("presentation");
                 JsonSerializer.Serialize(writer, new InventoryPresentation("inventory", InventoryPresentation.Group(view),
@@ -87,41 +91,6 @@ internal static class ContentListCommand
         }
         cancellation.ThrowIfCancellationRequested();
         return output.Finish(new InventoryView(PublicProject.From(project), view, health.Report));
-    }
-
-    private static Dictionary<string, string> Parse(string[] arguments)
-    {
-        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var positionals = new List<string>();
-        for (var index = 0; index < arguments.Length; index++)
-        {
-            var token = arguments[index];
-            if (!token.StartsWith("--", StringComparison.Ordinal)) { positionals.Add(token); continue; }
-            var equals = token.IndexOf('=');
-            var name = equals < 0 ? token[2..] : token[2..equals];
-            var value = equals < 0 ? null : token[(equals + 1)..];
-            if (name.Equals("verify", StringComparison.OrdinalIgnoreCase))
-            {
-                if (value is not null) throw new DomainException("Option.UnexpectedValue", $"Option '--{name}' does not accept a value", $"use --{name} without an attached value", target: name);
-                values[name] = ""; continue;
-            }
-            if (!ValueOptions.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new DomainException("Option.Unknown", $"Option '--{name}' is not recognized for this command", "run the command with --help", target: name);
-            if (value is null)
-            {
-                if (++index == arguments.Length || arguments[index].StartsWith("--", StringComparison.Ordinal))
-                    throw new DomainException("Option.MissingValue", $"Option '--{name}' requires a value", $"--{name} <value>", target: name);
-                value = arguments[index];
-            }
-            values[name] = value;
-        }
-        if (positionals.Count != 0)
-        {
-            var bare = positionals.FirstOrDefault(value => ValueOptions.Append("verify").Contains(value, StringComparer.OrdinalIgnoreCase));
-            if (bare is not null) throw new DomainException("Option.MissingPrefix", $"Option '{bare}' must start with '--'", $"--{bare}", target: bare);
-            throw new DomainException("Command.InvalidArguments", "The command arguments do not match the expected syntax", Usage,
-                targetData: positionals.Count == 1 ? new TextTarget(positionals[0]) : new TextListTarget(positionals.ToArray()));
-        }
-        return values;
     }
 
     private static string Kind(ContentKind kind) => kind switch

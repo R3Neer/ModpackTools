@@ -15,11 +15,10 @@ internal sealed record SelfUpdateEnvelope(int SchemaVersion, bool Ok, string Com
 
 internal static class SelfUpdateCommand
 {
-    public static async Task<CommandResult> RunAsync(string command, string[] arguments, string? requestedProject, string? reviewToken,
-        bool human, CancellationToken cancellation)
+    internal static async Task<CommandResult> RunAsync(CommandContext call, CancellationToken cancellation)
     {
-        var options = Parse(arguments);
-        if (requestedProject is not null) throw new DomainException("Option.ForbiddenCombination", "Self-update does not accept a project selection", "modpack self-update --help", target: requestedProject);
+        var options = Parse(call.Arguments);
+        if (call.Request.Options.Project is not null) throw new DomainException("Option.ForbiddenCombination", "Self-update does not accept a project selection", "modpack self-update --help", target: call.Request.Options.Project);
         var host = Environment.ProcessPath ?? throw Invalid("Native executable location is unavailable");
         var directory = Path.GetDirectoryName(host)!; var parent = Path.GetDirectoryName(directory);
         var build = Path.GetFileName(directory);
@@ -61,7 +60,7 @@ internal static class SelfUpdateCommand
                 else if (!available) notice = release.UnavailableReason!;
             }
             var token = Review(current, owner, source, sha, targetVersion, targetBuild, options.AllowDowngrade);
-            if (reviewToken is not null && !StringComparer.OrdinalIgnoreCase.Equals(token, reviewToken))
+            if (call.Request.ReviewToken is not null && !StringComparer.OrdinalIgnoreCase.Equals(token, call.Request.ReviewToken))
                 throw new DomainException("SelfUpdate.ReviewChanged", "The selected update or installation changed after review", "review self-update again before confirming", "ResourceBusy", root);
             var needsConfirmation = !upToDate && available;
             if (!options.Yes || options.Check || !needsConfirmation)
@@ -99,7 +98,7 @@ internal static class SelfUpdateCommand
 
         CommandResult Emit(SelfUpdatePresentation presentation)
         {
-            var envelope = new SelfUpdateEnvelope(1, true, command, arguments, new(), human ? presentation : null);
+            var envelope = new SelfUpdateEnvelope(1, true, call.Name, call.Arguments, new(), call.IncludePresentation ? presentation : null);
             using var output = new NativeOutputBuffer("Self-update result", "inspect the native installation directly");
             using (var writer = new Utf8JsonWriter(output)) JsonSerializer.Serialize(writer, envelope, WireJsonContext.Default.SelfUpdateEnvelope);
             return output.Finish(presentation);

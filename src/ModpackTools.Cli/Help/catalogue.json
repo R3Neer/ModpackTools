@@ -54,14 +54,6 @@
       "group": "PROJECTS",
       "summary": "Manage projects",
       "description": "List, select, inspect, create, or register Packwiz projects.",
-      "usage": [
-        "modpack project list",
-        "modpack project current",
-        "modpack project use <id>",
-        "modpack project status",
-        "modpack project create <id> --name <name> --minecraft <version> --loader <loader> [options]",
-        "modpack project register <id> [--path <directory>] [options]"
-      ],
       "items": [
         {
           "label": "list",
@@ -163,16 +155,6 @@
       "group": "CONTENT",
       "summary": "Manage installed and available content",
       "description": "List, search, add, remove, version, update, pin, or unpin mods, resource packs, and shaders.",
-      "usage": [
-        "modpack content list [filters]",
-        "modpack content search <query> [options]",
-        "modpack content add <selector...> [options]",
-        "modpack content remove <selector...> [options]",
-        "modpack content versions <selector>",
-        "modpack content update <selector...> [options]",
-        "modpack content update --all [options]",
-        "modpack content pin|unpin <selector...> [options]"
-      ],
       "items": [
         {
           "label": "list",
@@ -314,13 +296,6 @@
       "group": "CONTENT",
       "summary": "Manage editorial categories",
       "description": "Define categories and assign or clear mod classifications.",
-      "usage": [
-        "modpack category list",
-        "modpack category create <id> [--name <name>] [--order <n>]",
-        "modpack category remove <category...> [--clear-assignments]",
-        "modpack category assign <category> <mod...>",
-        "modpack category clear <mod...>"
-      ],
       "items": [
         {
           "label": "list",
@@ -399,11 +374,6 @@
       "group": "CONTENT",
       "summary": "Manage resource-pack activation",
       "description": "Enable, move, or disable installed resource packs through Default Options.",
-      "usage": [
-        "modpack resource-pack enable <selector...> --position <n> [options]",
-        "modpack resource-pack move <selector...> --position <n> [options]",
-        "modpack resource-pack disable <selector...> [options]"
-      ],
       "items": [
         {
           "label": "<selector...>",
@@ -457,9 +427,6 @@
       "group": "CONTENT",
       "summary": "Manage mod-specific metadata",
       "description": "Change metadata that applies only to installed mods.",
-      "usage": [
-        "modpack mod set-side <client|host|both> <selector...> [options]"
-      ],
       "items": [
         {
           "label": "set-side <side> <selector...>",
@@ -507,9 +474,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Generate an MRPack",
       "description": "Refresh project metadata and export a verified Modrinth .mrpack into dist/.",
-      "usage": [
-        "modpack build [options]"
-      ],
       "items": [
         {
           "label": "--no-refresh",
@@ -573,9 +537,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Compare with the latest build",
       "description": "Compare the current project with its newest .mrpack in dist/.",
-      "usage": [
-        "modpack diff"
-      ],
       "items": [
         {
           "label": "-h, --help",
@@ -613,9 +574,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Check and repair the environment",
       "description": "Check the environment and selected project; --fix previews safe repairs.",
-      "usage": [
-        "modpack doctor [options]"
-      ],
       "items": [
         {
           "label": "--fix",
@@ -680,12 +638,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "View or change global configuration",
       "description": "Read or change ModpackTools global configuration.",
-      "usage": [
-        "modpack config init",
-        "modpack config get <root|packwiz>",
-        "modpack config set root <directory>",
-        "modpack config set packwiz <executable|auto>"
-      ],
       "items": [
         {
           "label": "init",
@@ -734,11 +686,6 @@
       "group": "BUILD AND CONFIGURATION",
       "summary": "Update ModpackTools itself",
       "description": "Check and install the latest stable official release while preserving configuration and theme.",
-      "usage": [
-        "modpack self-update [--yes]",
-        "modpack self-update --check",
-        "modpack self-update --package ZIP --sha256 HASH [--yes] [--allow-downgrade]"
-      ],
       "items": [
         {
           "label": "--check",
