@@ -33,9 +33,9 @@ export def render [envelope: record, args: list<string>, notice: string = '', va
     } else if $nu.os-info.name == 'macos' {
         $nu.home-dir | path join 'Library' 'Application Support' 'ModpackTools'
     } else {
-        let home = ($env.XDG_DATA_HOME? | default '')
-        let data = if ($home | str starts-with '/') { $home } else { $nu.home-dir | path join '.local' 'share' }
-        $data | path join 'ModpackTools'
+        let home = ($env.XDG_CONFIG_HOME? | default '')
+        let data = if ($home | str starts-with '/') { $home } else { $nu.home-dir | path join '.config' }
+        $data | path join 'modpacktools'
     }
     let width = (try {term size | get columns} catch {80})
     let request_path = ($nu.temp-dir | path join $'modpacktools-human-((random uuid)).json')

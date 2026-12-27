@@ -94,7 +94,7 @@ internal static class SelfUpdateCommand
                 foreach (var key in error.Data.Keys) wrapped.Data[key] = error.Data[key]; throw wrapped;
             }
             return Emit(new("self-update", installed.ControlSwitched ? "updated" : "current", current.Current.Version, installed.Version,
-                root, source, true, installed.ControlSwitched ? "Run modpack again to use the installed version. Reload the optional Nushell module if it is already imported." : "The selected package is already active.", false, null, installed));
+                root, source, true, installed.ControlSwitched ? "Run modpack again to use the installed version. If you imported the module, start a new Nushell session." : "The selected package is already active.", false, null, installed));
         }
 
         CommandResult Emit(SelfUpdatePresentation presentation)
