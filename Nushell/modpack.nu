@@ -129,7 +129,10 @@ def validate-read-presentation [result: record, args: list<string>, doctor_scope
                 let receipt = $presentation.installation
                 if '--yes' not-in $args or '--check' in $args or not $presentation.native_available or $presentation.status not-in ['current' 'updated'] or $presentation.needs_confirmation or $presentation.review_token != null {error make {msg: 'Native self-update returned an installation receipt during preview or a contradictory result.'}}
                 validate-string-fields $receipt ['action' 'root' 'version' 'build_id' 'generation' 'launcher' 'nu_module']
-                if $receipt.action != 'update' or $receipt.root != $presentation.root or $receipt.version != $presentation.target_version or $receipt.build_id !~ '^[0-9A-F]{64}$' or $receipt.generation !~ '^[0-9a-f]{32}$' or $receipt.launcher != ($receipt.root | path join 'bin' 'modpack.exe') or $receipt.nu_module != ($receipt.root | path join 'control' 'Nushell' 'modpack.nu') {error make {msg: 'Native self-update returned mismatched installation identity.'}}
+                let launcher_name = if $nu.os-info.name == 'windows' {'modpack.exe'} else {'modpack'}
+                let launcher = ($receipt.root | path join 'bin' $launcher_name)
+                let module = ($receipt.root | path join 'control' 'Nushell' 'modpack.nu')
+                if $receipt.action != 'update' or $receipt.root != $presentation.root or $receipt.version != $presentation.target_version or $receipt.build_id !~ '^[0-9A-F]{64}$' or $receipt.generation !~ '^[0-9a-f]{32}$' or $receipt.launcher != $launcher or $receipt.nu_module != $module {error make {msg: 'Native self-update returned mismatched installation identity.'}}
                 for name in ['root_created' 'version_published' 'bin_ready' 'control_switched' 'active_ready'] {if (($receipt | get $name | describe) != 'bool') {error make {msg: 'Native self-update returned invalid installation phases.'}}}
                 if $receipt.root_created or not $receipt.bin_ready or not $receipt.active_ready or ($receipt.control_switched != ($presentation.status == 'updated')) {error make {msg: 'Native self-update returned contradictory installation phases.'}}
                 if (($receipt.diagnostics | describe) !~ '^(list|table)') or ($receipt.diagnostics | length) > 8 or (($receipt.diagnostics_omitted | describe) != 'int') or $receipt.diagnostics_omitted < 0 {error make {msg: 'Native self-update returned invalid diagnostics.'}}
@@ -780,8 +783,7 @@ def unwrap-result [envelope: record] {
     }
 }
 
-# Unmigrated commands use the PowerShell engine. The bridge always requests one JSON
-# envelope internally. Normal Nu usage consumes that machine payload silently and
+# The adapter always requests one native JSON envelope. Normal Nu usage consumes it silently and
 # leaves only R3CLI presentation visible; --no-human exposes the parsed Nu value.
 def assert-success [envelope: record] {
     if (field $envelope ok false) {return}

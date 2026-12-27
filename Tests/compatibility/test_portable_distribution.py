@@ -102,6 +102,16 @@ def pack(args, archive, environment, assets=None):
     return built
 
 
+def copy_package_assets(manifest, package_root, assets):
+    for file in manifest["files"]:
+        name = file["path"]
+        if name in EXECUTABLES:
+            continue
+        target = assets / LICENSE_INPUTS.get(name, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(package_root / name, target)
+
+
 def assert_bootstrap_unchanged(bin_path, previous):
     current = {path.name: digest(path) for path in bin_path.iterdir() if path.is_file()}
     require(current == previous, "Update or rollback replaced the stable bootstrap.")
@@ -206,13 +216,7 @@ def check_portable(args, root, environment):
     owner_path.write_text(json.dumps(owner), encoding="utf-8")
 
     assets = root / "alternate assets"
-    for file in manifest["files"]:
-        name = file["path"]
-        if name in EXECUTABLES:
-            continue
-        target = assets / LICENSE_INPUTS.get(name, name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(standalone / name, target)
+    copy_package_assets(manifest, standalone, assets)
     (assets / "README.md").write_bytes(original + b"\nIndependent update fixture.\n")
     alternate = root / "alternate.zip"
     second = pack(args, alternate, environment, assets)
