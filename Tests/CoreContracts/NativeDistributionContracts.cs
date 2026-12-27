@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using ModpackTools.Core;
 using ModpackTools.Core.Distribution;
@@ -48,11 +50,50 @@ internal static class NativeDistributionContracts
                 && NativeInstallationRoot.Read(root) == owned, "optional Nu retains protocol-1 ownership");
             Reject(() => NativeInstallationRoot.Create(root), "Installation.RootOccupied");
             Assert(NativeInstallationRoot.Read(root) == owned, "occupied-root rejection preserves the owner");
+            VerifyArchiveRead(temporary.FullName);
         }
         finally
         {
             temporary.Delete(recursive: true);
         }
+    }
+
+    private static void VerifyArchiveRead(string directory)
+    {
+        // Use incompressible data to force a backward seek to the 65,557-byte
+        // ZIP tail after hashing to EOF, followed by the central and local reads.
+        var payload = new byte[128 * 1024];
+        new Random(2116).NextBytes(payload);
+        var executable = File.ReadAllBytes(Environment.ProcessPath!);
+        var names = new HashSet<string>([HostPlatform.Executable("modpack"), HostPlatform.Executable("modpacktools"),
+            HostPlatform.Executable("modpacktools-setup")], StringComparer.Ordinal);
+        var files = NativePackageManifest.PayloadPaths.ToDictionary(name => name,
+            name => names.Contains(name) ? executable : name == "README.md" ? payload : "fixture"u8.ToArray());
+        var manifest = NativePackageManifest.Create("5.1.0", files.Select(entry =>
+            new NativePackageFile(entry.Key, entry.Value.Length, Convert.ToHexString(SHA256.HashData(entry.Value)))));
+
+        var archivePath = Path.Combine(directory, "seek-test.zip");
+        using (var stream = File.Create(archivePath))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            foreach (var (name, bytes) in files)
+            {
+                using var output = archive.CreateEntry(name, CompressionLevel.Fastest).Open();
+                output.Write(bytes);
+            }
+            using var manifestOutput = archive.CreateEntry("package.json", CompressionLevel.Fastest).Open();
+            manifestOutput.Write(manifest.ToBytes());
+        }
+
+        string digest;
+        using (var input = File.OpenRead(archivePath))
+        {
+            Assert(input.Length > 65557, "archive spans more than the maximum footer search");
+            digest = Convert.ToHexString(SHA256.HashData(input));
+        }
+        var prepared = NativePackageArchive.Prepare(archivePath, digest, directory);
+        Assert(prepared.ArchiveSha256 == digest && prepared.Manifest.BuildId == manifest.BuildId,
+            "reads after seeking still describe the authenticated archive");
     }
 
     internal static async Task<int> RunWaitingChildAsync()

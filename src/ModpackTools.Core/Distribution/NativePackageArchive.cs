@@ -75,8 +75,7 @@ public static class NativePackageArchive
         try
         {
             cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(archivePath);
-            using var input = TransactionFiles.OpenRead(archivePath);
-            WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
+            using var input = TransactionFiles.OpenSeekableRead(archivePath, limits.MaximumArchiveBytes);
             if (input.Length > limits.MaximumArchiveBytes) throw Error("ArchiveLimit", "Native archive exceeds its byte quota", archivePath);
             var archiveDigest = Copy(input, Stream.Null, input.Length, cancellation,
                 bytes => progress?.Invoke(new("hash", archivePath, bytes, input.Length, 0, 1)));
