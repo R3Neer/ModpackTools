@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using ModpackTools.Core.Data;
+using ModpackTools.Core.Transactions;
 
 namespace ModpackTools.Core.Projects;
 
@@ -16,6 +17,7 @@ public static partial class ProjectReader
     {
         var root = Path.GetFullPath(projectDirectory);
         var path = Path.Combine(root, ".modpack", "project.psd1");
+        if (!OperatingSystem.IsWindows()) WindowsProjectIdentity.GuardAncestors(path);
         if (!File.Exists(path))
             throw new DomainException("Project.DescriptorNotFound", $"Project descriptor '{path}' does not exist", "restore '.modpack/project.psd1' or register a valid project", "ObjectNotFound", path);
         PsdTable descriptor;
@@ -34,6 +36,7 @@ public static partial class ProjectReader
         if (!Identity().IsMatch(id))
             throw new DomainException("Project.InvalidId", $"Project ID '{id}' in '{path}' is invalid; allowed characters: lowercase letters, numbers, hyphens", "edit the Id field in .modpack/project.psd1", "InvalidData", targetData: DataScalars.Target(descriptor.Entries["Id"]));
         var manifestPath = Path.Combine(root, "pack.toml");
+        if (!OperatingSystem.IsWindows()) WindowsProjectIdentity.GuardAncestors(manifestPath);
         if (!File.Exists(manifestPath))
             throw new DomainException("Project.ManifestNotFound", $"Packwiz manifest '{manifestPath}' does not exist", "restore pack.toml or recreate the project", "ObjectNotFound", manifestPath);
         TomlDocument manifest;
@@ -54,14 +57,26 @@ public static partial class ProjectReader
         var output = descriptor.Entries.TryGetValue("OutputName", out var outputName) ? DataScalars.String(outputName) : outputBase + ".mrpack";
         var index = manifest.String("file", "index");
         if (string.IsNullOrWhiteSpace(index)) index = "index.toml";
-        var indexPath = Path.GetFullPath(Path.Combine(root, index));
-        if (Path.IsPathRooted(index) || !indexPath.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new DomainException("Project.InvalidIndexPath", Path.IsPathRooted(index) ? $"Packwiz index path '{index}' must be relative to the project" : $"Packwiz index path '{index}' escapes project root '{Path.TrimEndingDirectorySeparator(root)}'", "repair the [index] file value in pack.toml", "InvalidData", index);
+        var indexPath = ResolveIndexPath(root, index);
         var loader = new[] { "fabric", "quilt", "neoforge", "forge" }.FirstOrDefault(candidate => manifest.String(candidate, "versions") is not null);
         var javaDeclared = descriptor.Entries.TryGetValue("JavaVersion", out var javaVersion);
         return new(id, root, name, version, output, manifest.String("minecraft", "versions"), loader,
             loader is null ? null : manifest.String(loader, "versions"), index, indexPath)
         { JavaDeclared = javaDeclared, JavaVersion = javaDeclared ? DataScalars.String(javaVersion!) : "" };
+    }
+
+    internal static string ResolveIndexPath(string root, string index)
+    {
+        var relative = index.Replace('\\', '/');
+        if (Path.IsPathRooted(relative) || relative.Contains(':'))
+            throw new DomainException("Project.InvalidIndexPath", $"Packwiz index path '{index}' must be relative to the project",
+                "repair the [index] file value in pack.toml", "InvalidData", index);
+        var path = Path.GetFullPath(Path.Combine(root, relative));
+        if (!TransactionFiles.IsBelow(path, root))
+            throw new DomainException("Project.InvalidIndexPath", $"Packwiz index path '{index}' escapes project root '{Path.TrimEndingDirectorySeparator(root)}'",
+                "repair the [index] file value in pack.toml", "InvalidData", index);
+        if (!OperatingSystem.IsWindows()) WindowsProjectIdentity.GuardAncestors(path);
+        return path;
     }
 
     public static ProjectCatalog Discover(string registeredRoot) => Discover(registeredRoot, null);

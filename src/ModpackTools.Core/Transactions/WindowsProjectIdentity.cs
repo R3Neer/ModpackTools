@@ -11,6 +11,7 @@ public sealed record ProjectPhysicalIdentity(string CanonicalRoot, string FileId
 internal sealed partial class WindowsProjectIdentity : IDisposable
 {
     private readonly SafeFileHandle handle;
+    internal SafeFileHandle Handle => handle;
     public ProjectPhysicalIdentity Value { get; }
     private WindowsProjectIdentity(SafeFileHandle handle, ProjectPhysicalIdentity value) { this.handle = handle; Value = value; }
 

@@ -89,7 +89,7 @@ internal static class TransactionJournalStore
         WindowsProjectIdentity.GuardAncestors(path);
         try
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var file = TransactionFiles.OpenRead(path);
             using var bytes = new MemoryStream(); var buffer = new byte[8192]; int read;
             while ((read = file.Read(buffer)) != 0)
             { if (read > limits.MaximumJournalBytes - bytes.Length) throw Limit(path); bytes.Write(buffer, 0, read); }
@@ -100,18 +100,34 @@ internal static class TransactionJournalStore
     private static void Write(string path, TransactionLimits limits, Action<Utf8JsonWriter> write)
     {
         WindowsProjectIdentity.GuardAncestors(path); var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; var owned = false;
+        using var parent = OperatingSystem.IsWindows() ? null : PosixFileSystem.OpenParent(path);
+        var leaf = Path.GetFileName(temporary);
         try
         {
-            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            PosixFileSystem.EntryStatus? temporaryIdentity = null;
+            using (var file = parent is null
+                ? new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+                : PosixFileSystem.CreateExclusive(parent, leaf, temporary))
             {
                 owned = true;
                 using (var bounded = new BoundedOutput(file, limits.MaximumJournalBytes, path))
                 using (var writer = new Utf8JsonWriter(bounded)) { write(writer); writer.Flush(); }
                 file.Flush(flushToDisk: true);
+                if (parent is not null) temporaryIdentity = PosixFileSystem.StatusOf(file.SafeFileHandle, temporary);
             }
-            WindowsProjectIdentity.GuardAncestors(path); File.Move(temporary, path, overwrite: true); owned = false;
+            if (parent is null)
+            {
+                WindowsProjectIdentity.GuardAncestors(path);
+                File.Move(temporary, path, overwrite: true);
+            }
+            else PosixFileSystem.Publish(parent, leaf, Path.GetFileName(path), path, overwrite: true, temporaryIdentity!.Value);
+            owned = false;
         }
-        finally { if (owned) File.Delete(temporary); }
+        finally
+        {
+            if (owned && parent is null) File.Delete(temporary);
+            else if (owned) PosixFileSystem.DeleteFile(parent!, leaf, temporary);
+        }
     }
     private static void Shape(JsonElement root, params string[] fields)
     {
