@@ -47,10 +47,6 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - uses: hustcer/setup-nu@v3
-        if: runner.os == 'Windows'
-        with:
-          version: '0.116.1'
       - name: Check release provenance and package verification
         run: python Tests/portable/test_release.py
       - name: Publish locked native executables and build the release archive
@@ -91,6 +87,13 @@ jobs:
       - name: Exercise standalone, installation, update, rollback and retirement
         if: "!cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows'"
         run: python Tests/compatibility/test_portable_distribution.py --core artifacts/cli/modpacktools --launcher artifacts/launcher/modpack --setup artifacts/setup/modpacktools-setup --assets artifacts/assets --release artifacts/release
+      - uses: hustcer/setup-nu@v3
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        with:
+          version: '0.116.1'
+      - name: Check optional Nu import, selection and local update
+        if: "!cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows'"
+        run: python Tests/portable/test_nushell.py --nu "$(command -v nu)" --core artifacts/cli/modpacktools --launcher artifacts/launcher/modpack --setup artifacts/setup/modpacktools-setup --assets artifacts/assets
       - name: Verify protocol and published Windows 5.0.0 upgrade and rollback
         if: "!cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows'"
         shell: pwsh
