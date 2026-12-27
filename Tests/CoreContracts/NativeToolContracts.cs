@@ -37,7 +37,15 @@ internal static class NativeToolContracts
             {
                 _ = await ProjectTransaction.ExecuteAsync<int>(failedProject, state, (_, _) =>
                 {
-                    var owner = Path.Combine(failedWorkspace!, "owner.json"); File.SetAttributes(owner, File.GetAttributes(owner) | FileAttributes.ReadOnly);
+                    var owner = Path.Combine(failedWorkspace!, "owner.json");
+                    if (OperatingSystem.IsWindows()) File.SetAttributes(owner, File.GetAttributes(owner) | FileAttributes.ReadOnly);
+                    else
+                    {
+                        // POSIX can replace a read-only file in a writable directory.
+                        // A directory in the publication slot deterministically rejects rename.
+                        File.Move(owner, owner + ".saved");
+                        Directory.CreateDirectory(owner);
+                    }
                     var error = new DomainException("Build.ProcessOwnershipUncertain", "original uncertain execution", "retain stage"); error.Data["ModpackTools.RetainStage"] = true; throw error;
                 }, observer: value => { if (value.Phase == TransactionPhase.StageCopied) failedWorkspace = value.Workspace; return ValueTask.CompletedTask; });
                 throw new Exception("Retention marker failure accepted.");
@@ -48,7 +56,13 @@ internal static class NativeToolContracts
             {
                 if (failedWorkspace is not null)
                 {
-                    var owner = Path.Combine(failedWorkspace, "owner.json"); File.SetAttributes(owner, File.GetAttributes(owner) & ~FileAttributes.ReadOnly);
+                    var owner = Path.Combine(failedWorkspace, "owner.json");
+                    if (OperatingSystem.IsWindows()) File.SetAttributes(owner, File.GetAttributes(owner) & ~FileAttributes.ReadOnly);
+                    else
+                    {
+                        Directory.Delete(owner);
+                        File.Move(owner + ".saved", owner);
+                    }
                 }
             }
             try { _ = await ProjectTransaction.ExecuteAsync(failedProject, state, (_, _) => Task.FromResult(0)); throw new Exception("Unconfirmed preparation was deleted."); }

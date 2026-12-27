@@ -255,7 +255,9 @@ if (PsdNumbers.Floating("99999999999999999999999999999999") != 9.999999999999999
     !double.IsPositiveInfinity(PsdNumbers.Floating(new string('9', 1000000))) ||
     !double.IsNegativeInfinity(PsdNumbers.Floating("-" + new string('9', 310))) ||
     PsdNumbers.Floating(new string('0', 1000000) + "1") != 1 ||
-    PsdNumbers.Floating("1" + new string('0', 308)) != (double)System.Numerics.BigInteger.Pow(10, 308))
+    PsdNumbers.Floating("9007199254740995") != 9007199254740994d ||
+    PsdNumbers.Floating("-9007199254740995") != -9007199254740994d ||
+    PsdNumbers.Floating("1" + new string('0', 308)) != 9.999999999999998E307)
     throw new InvalidOperationException("Bounded PSD1 numeric conversion mismatch");
 foreach (var literal in new[] { new string('9', 309), new string('9', 310), "-" + new string('9', 309) })
 {
