@@ -57,7 +57,10 @@ if (args.FirstOrDefault() == "--inspect-project-transaction") return ProjectTran
 if (args is ["--verify-native-filesystem"])
 {
     NativeFilesystemContracts.Verify();
-    Console.WriteLine("Native filesystem identity and topology contracts passed");
+    ProjectTransactionContracts.VerifyAsync().GetAwaiter().GetResult();
+    ConfigurationWriteContracts.VerifyAsync().GetAwaiter().GetResult();
+    ProjectRegistrationContracts.VerifyAsync().GetAwaiter().GetResult();
+    Console.WriteLine("Native filesystem, transaction, configuration and registration contracts passed");
     return 0;
 }
 if (args.FirstOrDefault() == "--inspect-content-materialization") return ContentMaterializationInspection.Run(args);

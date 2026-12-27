@@ -22,22 +22,18 @@ public static class ProjectRegistration
         var root = Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(catalogRoot));
         var path = System.IO.Path.GetFullPath(request.Path);
         if (!Directory.Exists(path)) throw Error("PathNotFound", $"Packwiz project directory '{path}' does not exist", "modpack project register <id> --path <existing-directory>", path, "ObjectNotFound");
-        if (!StringComparer.OrdinalIgnoreCase.Equals(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(path)!), root))
-            throw Error("OutsideRoot", $"Packwiz project '{path}' is not a direct child of configured root '{root}'", "move the project directly below the configured root or configure its parent as the root", path);
         using var catalog = WindowsProjectIdentity.Open(root);
         using var physical = WindowsProjectIdentity.Open(path);
-        if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(physical.Value.CanonicalRoot), catalog.Value.CanonicalRoot))
+        if (!string.Equals(Path.GetDirectoryName(physical.Value.CanonicalRoot), catalog.Value.CanonicalRoot, TransactionFiles.PathComparison))
             throw Error("OutsideRoot", $"Packwiz project '{path}' is not a direct child of configured root '{root}'", "move the project directly below the configured root or configure its parent as the root", path);
-        await using var lease = await NamedProjectLease.AcquireAsync("catalog-" + catalog.Value.FileIdentity).ConfigureAwait(false);
+        await using var lease = await NamedProjectLease.AcquireAsync("catalog-" + catalog.Value.FileIdentity, catalog).ConfigureAwait(false);
         AssertUnregistered(path, path);
         var manifest = ReadManifest(path, out var manifestText);
         var preserveReadme = Path.Exists(Path.Combine(path, "README.md"));
         var preserveIgnore = Path.Exists(Path.Combine(path, ".gitignore"));
         var index = manifest.String("file", "index");
         if (string.IsNullOrWhiteSpace(index)) index = "index.toml";
-        var indexPath = Path.GetFullPath(Path.Combine(path, index));
-        if (Path.IsPathRooted(index) || !TransactionFiles.IsBelow(indexPath, path))
-            throw Error("InvalidIndexPath", $"Packwiz index path '{index}' escapes project root '{path}'", "repair the [index] file value in pack.toml", index, "InvalidData");
+        var indexPath = ProjectReader.ResolveIndexPath(path, index);
         if (!File.Exists(indexPath)) throw Error("IndexNotFound", $"Packwiz project '{path}' is incomplete because index '{index}' is missing", "restore the Packwiz index before registering it with ModpackTools", indexPath, "ObjectNotFound");
         var loader = new[] { "fabric", "quilt", "neoforge", "forge" }.FirstOrDefault(value => manifest.String(value, "versions") is not null);
         var missing = new List<string>();
@@ -61,7 +57,7 @@ public static class ProjectRegistration
         {
             token.ThrowIfCancellationRequested(); catalog.AssertCurrent(); physical.AssertCurrent();
             AssertUnregistered(stage.Root, path);
-            if (TextFile.Read(Path.Combine(stage.Root, "pack.toml")) != manifestText || !File.Exists(Path.Combine(stage.Root, index)))
+            if (TextFile.Read(Path.Combine(stage.Root, "pack.toml")) != manifestText || !File.Exists(stage.IndexPath))
                 throw Error("RegistrationChanged", "Packwiz registration inputs changed during preparation", "review the project and retry", path, "InvalidData");
             var descriptor = ImmutableDictionary<string, PsdValue>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase)
                 .Add("SchemaVersion", new PsdNumber("1")).Add("Id", new PsdString(request.Id));

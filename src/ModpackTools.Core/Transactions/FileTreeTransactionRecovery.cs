@@ -98,7 +98,7 @@ public static partial class FileTreeTransaction
         {
             var temporary = TransactionFiles.Within(root, relative);
             if (Directory.Exists(temporary)) throw WindowsProjectIdentity.Error("RecoveryConflict", "Reserved publication temporary became a directory", relative);
-            if (File.Exists(temporary)) TransactionFiles.DeleteOwnedFile(temporary);
+            if (File.Exists(temporary)) TransactionFiles.DeleteOwnedFile(temporary, identity);
         }
         for (var index = 0; index < journal.Changes.Length; index++)
         {
@@ -110,13 +110,19 @@ public static partial class FileTreeTransaction
             if (current == change.Before) continue;
             if (change.Before is not null)
                 TransactionFiles.CopyVerified(TransactionFiles.Within(Path.Combine(workspace, "backup"), change.Path), target, change.Before, maximumBytes, CancellationToken.None,
-                    TransactionFiles.Within(root, TransactionFiles.PublicationRelative(change.Path, journal.Owner.TransactionId, index, true)));
-            else if (File.Exists(target)) TransactionFiles.DeleteOwnedFile(target);
+                    TransactionFiles.Within(root, TransactionFiles.PublicationRelative(change.Path, journal.Owner.TransactionId, index, true)),
+                    identity, destinationHash: current);
+            else if (File.Exists(target)) TransactionFiles.DeleteOwnedFile(target, identity);
         }
         foreach (var relative in journal.CreatedDirectories.OrderByDescending(path => path.Length).ThenBy(path => path, StringComparer.Ordinal))
         {
             var path = TransactionFiles.Within(root, relative);
-            if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
+            if (!Directory.Exists(path)) continue;
+            if (OperatingSystem.IsWindows())
+            {
+                if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
+            }
+            else PosixFileSystem.DeleteEmptyDirectory(identity, path);
         }
         foreach (var change in journal.Changes)
             if (TransactionFiles.Hash(TransactionFiles.Within(root, change.Path), maximumBytes) != change.Before)
