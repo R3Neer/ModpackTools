@@ -17,7 +17,7 @@ internal union ResultView(HelpPresentation, VersionInfo, ProjectList, SessionEnv
 internal sealed record InventoryView(PublicProject Project, NumberedInventorySelection Selection, GraphReport Health);
 internal sealed record ChangesView(PublicTransaction Transaction, PublicInventoryItem[]? Resources,
     RemovalPresentation? Removal, ContentPlanPresentation? Plan);
-internal sealed record BuildView(BuildResult Build, PublicTransactionDiagnostic[] Diagnostics);
+internal sealed record BuildView(BuildResult Build, PublicTransactionDiagnostic[] Diagnostics, bool ShowLog);
 internal sealed record DiffView(PublicProject Project, ProjectDiffResult Diff, PublicTransactionDiagnostic[] Diagnostics);
 internal sealed record DoctorView(DoctorReport Report, DoctorRepairResult? Repair, DoctorProjectReviewPresentation? Review);
 

@@ -27,7 +27,8 @@ internal sealed class BuildResponse(string command, string[] arguments, string r
     {
         if (buffer is null || prepared is null) throw new InvalidOperationException("Build output was not prepared.");
         if (!result.Diagnostics.IsEmpty) Serialize(result.Diagnostics);
-        return buffer.Finish(new BuildView(prepared, ResponseDiagnostics.Bounded(result.Diagnostics, root)));
+        return buffer.Finish(new BuildView(prepared, ResponseDiagnostics.Bounded(result.Diagnostics, root),
+            arguments.Contains("--raw-log", StringComparer.OrdinalIgnoreCase)));
     }
     private void Serialize(ImmutableArray<TransactionDiagnostic> diagnostics)
     {

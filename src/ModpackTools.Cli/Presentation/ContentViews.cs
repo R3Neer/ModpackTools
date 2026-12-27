@@ -77,7 +77,8 @@ internal static class ContentViews
         {
             yield return new Field("Bytes", result.Size);
             yield return new Field("Duration", result.Duration);
-            foreach (var line in result.Log) yield return new Text(line);
+            if (view.ShowLog)
+                foreach (var line in result.Log) yield return new Text(line);
         }
         foreach (var item in HealthDisplay.Read(result.Health, false, new(), compact: true))
             yield return Status(item.Status, item.Text);

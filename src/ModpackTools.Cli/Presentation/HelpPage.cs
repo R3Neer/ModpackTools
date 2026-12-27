@@ -24,7 +24,7 @@ internal static class HelpPage
             var operations = entry.Items.Where(item => !item.Label.StartsWith('-')).ToArray();
             if (operations.Length != 0) sections.Add(new ParametersSection(Fields(operations)));
         }
-        var options = (entry?.Items ?? []).Where(item => item.Label.StartsWith('-')).Concat(catalogue.GlobalItems);
+        var options = (entry?.Items ?? catalogue.GlobalItems).Where(item => item.Label.StartsWith('-'));
         sections.Add(new OptionsSection(Fields(options)));
         if (entry?.Examples.Length > 0)
             sections.Add(new ExamplesSection(entry.Examples.Select(example => new Command(example))));

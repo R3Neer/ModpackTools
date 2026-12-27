@@ -78,7 +78,7 @@ internal static class HumanViews
         yield return update.Status switch
         {
             "updated" or "current" => new Success(update.Notice),
-            "available" => new Info(update.Notice),
+            "available" => new Info(string.IsNullOrWhiteSpace(update.Notice) ? "A verified update is available." : update.Notice),
             _ => new Warning(update.Notice)
         };
         if (update.Installation is { } installation)

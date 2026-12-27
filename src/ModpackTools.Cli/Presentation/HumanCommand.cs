@@ -64,12 +64,34 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
         {
             check = await Execute(Approved(environment, null));
             if (check.View?.Value is DoctorView { Repair.Diagnostics.IsEmpty: false }) return check;
-            terminal.Show(check);
+            terminal.Show([new Success("Verified Packwiz is ready for project checks.")]);
         }
 
-        if (check.View?.Value is not DoctorView { Report.Failures: 0 })
-            return await ReportAsync(preview);
+        if (check.View?.Value is not DoctorView { Repair: { } environmentRepair } environmentView)
+            throw new InvalidOperationException("The environment inspection did not return a repair plan.");
+        try
+        {
+            var final = environmentView.Report.Failures > 0
+                ? await ReportAsync(preview) : await RepairProjectAsync(request, preview, dryRun);
+            if (final.View?.Value is not DoctorView report)
+                throw new InvalidOperationException("Missing project report.");
+            return DoctorResponse.Complete(request, report, environmentRepair);
+        }
+        catch (Exception error) when (environmentRepair.Applied &&
+            error is DomainException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            var failure = new DoctorRepairDiagnostic((error as DomainException)?.Id ?? "Doctor.RepairIncomplete",
+                environmentRepair.PackwizPath ?? ToolPaths.ConfigurationHome, error.Message, (error as DomainException)?.Details,
+                error.Data["ModpackTools.RetainStage"] is true);
+            var report = new DoctorReport(environmentView.Report.Checks.Add(new("SYSTEM", "fail",
+                "Project repair", failure.Code, error.Message, [])));
+            return DoctorResponse.Complete(request, new(report, null, null),
+                environmentRepair with { Diagnostics = [.. environmentRepair.Diagnostics, failure] });
+        }
+    }
 
+    private async Task<CommandResult> RepairProjectAsync(CommandInvocation request, CommandInvocation preview, bool dryRun)
+    {
         try { _ = ConfigurationReader.ReadRoot(ToolPaths.ConfigurationHome); }
         catch (DomainException error) when (error.Id is "ModpackTools.Configuration.MissingRoot" or "ModpackTools.Configuration.RootNotFound")
         {
