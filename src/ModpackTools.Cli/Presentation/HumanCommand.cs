@@ -140,8 +140,12 @@ internal sealed class HumanCommand(HumanTerminal terminal, CancellationToken tok
         if (!await terminal.ConfirmAsync("Configure the modpack project root now?", true, token)) return null;
         var root = await terminal.ReadAsync("Existing project root directory", token);
         if (string.IsNullOrWhiteSpace(root)) return null;
-        return await Execute(preview with { Name = "config", Arguments = ["set", "root", root],
-            Options = preview.Options with { Project = null } });
+        return await Execute(preview with
+        {
+            Name = "config",
+            Arguments = ["set", "root", root],
+            Options = preview.Options with { Project = null }
+        });
     }
 
     private async Task<CommandResult> RepairProjectAsync(CommandInvocation request, CommandInvocation preview, bool dryRun)

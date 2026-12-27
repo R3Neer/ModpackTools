@@ -14,9 +14,7 @@ internal sealed record BuildPresentation(string Kind, PublicProject Project, Doc
         var view = InventoryReferences.Assign(InventorySelector.Select(result.Inventory, new()));
         return new("build", PublicProject.From(result.Inventory.Project),
             [.. HealthDisplay.Read(result.Health, false, new(), compact: true)], [.. result.Log],
-            [.. view.Mods.Select(row => Item(row.Item, "mod"))],
-            [.. view.Shaders.Select(row => Item(row.Item, "shaderpack"))], InventoryPresentation.Group(view));
+            [.. view.Mods.Select(row => PublicInventoryItem.From(row.Item, keepEmptyName: true))],
+            [.. view.Shaders.Select(row => PublicInventoryItem.From(row.Item, keepEmptyName: true))], InventoryPresentation.Group(view));
     }
-    private static PublicInventoryItem Item(InventoryItem item, string kind) => new(null, item.Id, item.Name, kind, item.Side,
-        item.Source.ToString().ToLowerInvariant(), item.Filename, item.Category, item.Pinned ?? false, "", null, item.VersionId);
 }

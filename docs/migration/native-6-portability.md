@@ -6,6 +6,12 @@ The Windows 5.0.0 native bootstrap and protocol 1 remain compatibility inputs.
 The [product guide](../../README.md) describes the supported invocation and
 the [release guide](../releasing.md) covers the exact tested artifacts.
 
+On each CI host the [workspace comparison](../../Tests/portable/compare_workspace.py)
+uses the native executable and the managed build of the same CLI. It compares
+decoded responses with and without presentation, including empty inventory,
+local files, dependency warnings, dry runs and empty, scalar and array diffs.
+The host-specific application directory is checked before normalization.
+
 ## Boundaries and verification
 
 | Surface | Implementation decision | Checks |
@@ -38,6 +44,8 @@ published archive by pinned SHA-256 for the real upgrade check.
 - [Command and removal samples](../../Tests/portable/benchmarks/cli/README.md)
   support linear dispatch for the current route table. Reusing the review
   when checking the final removal stage eliminated one full Packwiz refresh.
+  Measured response buffers also showed unnecessary diagnostic reserves on
+  previews and healthy environments. Retain the reserve before a real write.
 - [Transaction samples](benchmarks/filesystem/README.md) show that forcing
   every disposable staging copy to durable storage dominated a small-file
   workload. Recovery records, backups and committed writes retain their

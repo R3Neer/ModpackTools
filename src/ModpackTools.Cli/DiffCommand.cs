@@ -1,9 +1,8 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using ModpackTools.Core;
 using ModpackTools.Core.Build;
-using ModpackTools.Core.Data;
 using ModpackTools.Core.Processes;
-using ModpackTools.Core.Projects;
 using ModpackTools.Core.Transactions;
 
 namespace ModpackTools.Cli;
@@ -22,49 +21,60 @@ internal static class DiffCommand
         using var output = new NativeOutputBuffer("Diff", "reduce the compared project");
         var result = await ProjectDiff.CompareAsync(project, configurationDirectory, state, ResolveTool, Environment.ProcessPath!,
             cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
-        if (!result.Diagnostics.IsEmpty) Serialize(result.Result, ResponseDiagnostics.Bounded(result.Diagnostics, project.Root));
-        return output.Finish(new DiffView(PublicProject.From(project), result.Result, ResponseDiagnostics.Bounded(result.Diagnostics, project.Root)));
+        var diagnostics = ResponseDiagnostics.Bounded(result.Diagnostics, project.Root);
+        if (diagnostics.Length != 0) Serialize(result.Result, diagnostics);
+        return output.Finish(new DiffView(PublicProject.From(project), result.Result, diagnostics));
+
         ValueTask Prepare(TransactionPreview<ProjectDiffResult> preview, CancellationToken token)
         {
-            token.ThrowIfCancellationRequested(); Serialize(preview.Result, null);
-            if (output.Length > 60L * 1024 * 1024) throw new DomainException("Core.OutputLimit", "Diff output leaves no diagnostic reserve", "reduce the compared project", "LimitsExceeded");
+            token.ThrowIfCancellationRequested();
+            Serialize(preview.Result, []);
+            if (output.Length > 60L * 1024 * 1024)
+                throw new DomainException("Core.OutputLimit", "Diff output leaves no diagnostic reserve", "reduce the compared project", "LimitsExceeded");
             return ValueTask.CompletedTask;
         }
-        void Serialize(ProjectDiffResult result, PublicTransactionDiagnostic[]? diagnostics)
+
+        void Serialize(ProjectDiffResult result, PublicTransactionDiagnostic[] diagnostics)
         {
             var comparison = result.Comparison;
-            output.SetLength(0); output.Position = 0; using var writer = new Utf8JsonWriter(output);
-            writer.WriteStartObject(); writer.WriteNumber("schema_version", 1); writer.WriteBoolean("ok", true); writer.WriteString("command", call.Name);
-            writer.WriteStartArray("arguments"); foreach (var argument in call.Arguments) writer.WriteStringValue(argument); writer.WriteEndArray();
-            writer.WriteStartObject("data"); writer.WriteStartObject("diff"); writer.WriteNumber("total", comparison.Total);
-            Rows("added", comparison.Added.Select(item => (item.Kind, item.Path)).ToArray());
-            Rows("changed", comparison.Changed.Select(item => (item.Kind, item.Path)).ToArray());
-            Rows("removed", comparison.Removed.Select(item => (item.Kind, item.Path)).ToArray());
+            output.SetLength(0);
+            using var writer = new Utf8JsonWriter(output);
+            ResponseJson.BeginData(writer, call.Name, call.Arguments);
+            writer.WriteStartObject("diff");
+            writer.WriteNumber("total", comparison.Total);
+            Rows(writer, "added", comparison.Added, static item => (item.Kind, item.Path));
+            Rows(writer, "changed", comparison.Changed, static item => (item.Kind, item.Path));
+            Rows(writer, "removed", comparison.Removed, static item => (item.Kind, item.Path));
             writer.WriteEndObject();
-            if (diagnostics is not null)
-            {
-                writer.WriteStartArray("diagnostics"); foreach (var diagnostic in diagnostics)
-                { writer.WriteStartObject(); writer.WriteString("code", diagnostic.Code); writer.WriteString("path", diagnostic.Path); writer.WriteString("message", diagnostic.Message); writer.WriteEndObject(); }
-                writer.WriteEndArray();
-            }
-            writer.WriteEndObject();
-            if (call.IncludePresentation)
-            {
-                writer.WritePropertyName("presentation");
-                JsonSerializer.Serialize(writer, new DiffPresentation("diff", PublicProject.From(project), Path.GetFileName(result.BaselinePath), result.BaselineUtc), WireJsonContext.Default.DiffPresentation);
-            }
-            writer.WriteEndObject();
-            void Rows(string name, (string Kind, string Path)[] items)
-            {
-                writer.WritePropertyName(name);
-                // Reproduce the released renderer hook's empty scalar projection
-                // only at this public boundary; the domain has no phantom records.
-                if (items.Length == 0) { writer.WriteStartObject(); writer.WriteNull("kind"); writer.WriteNull("path"); writer.WriteEndObject(); return; }
-                if (items.Length > 1) writer.WriteStartArray();
-                foreach (var item in items) { writer.WriteStartObject(); writer.WriteString("kind", item.Kind); writer.WriteString("path", item.Path); writer.WriteEndObject(); }
-                if (items.Length > 1) writer.WriteEndArray();
-            }
+            ResponseJson.Diagnostics(writer, diagnostics);
+            var presentation = call.IncludePresentation ? new DiffPresentation("diff", PublicProject.From(project),
+                Path.GetFileName(result.BaselinePath), result.BaselineUtc) : null;
+            ResponseJson.EndData(writer, presentation, WireJsonContext.Default.DiffPresentation);
         }
+
         PackwizObservation ResolveTool() => PackwizRefresh.ResolveForConfiguration(configurationDirectory);
+    }
+
+    private static void Rows<T>(Utf8JsonWriter writer, string name, ImmutableArray<T> items,
+        Func<T, (string Kind, string Path)> fields)
+    {
+        // Preserve protocol 1's scalar shape for an empty or single-item result.
+        writer.WritePropertyName(name);
+        if (items.IsEmpty) Row(null, null);
+        if (items.Length > 1) writer.WriteStartArray();
+        foreach (var item in items)
+        {
+            var (kind, path) = fields(item);
+            Row(kind, path);
+        }
+        if (items.Length > 1) writer.WriteEndArray();
+
+        void Row(string? kind, string? path)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", kind);
+            writer.WriteString("path", path);
+            writer.WriteEndObject();
+        }
     }
 }

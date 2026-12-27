@@ -22,8 +22,12 @@ internal static class DoctorResponse
         try { Write(output, request.Name, request.Arguments, combined.Report, repair, combined.Review); }
         catch (DomainException error) when (repair.Applied && error.Id == "ModpackTools.Core.OutputLimit")
         {
-            combined = combined with { Report = new([new("SYSTEM", "fail", "Repair readback",
-                "Full report exceeds the output limit", "Run doctor again to inspect the installed state.", [])]), Review = null };
+            combined = combined with
+            {
+                Report = new([new("SYSTEM", "fail", "Repair readback",
+                "Full report exceeds the output limit", "Run doctor again to inspect the installed state.", [])]),
+                Review = null
+            };
             Write(output, request.Name, request.Arguments, combined.Report, repair, null);
         }
         return output.Finish(combined);
@@ -32,54 +36,82 @@ internal static class DoctorResponse
     internal static void Write(NativeOutputBuffer output, string command, string[] arguments, DoctorReport report,
         DoctorRepairResult? repair, DoctorProjectReviewPresentation? presentation)
     {
-        bool approved = arguments.Contains("--yes", StringComparer.OrdinalIgnoreCase);
-        bool dryRun = arguments.Contains("--dry-run", StringComparer.OrdinalIgnoreCase);
-        output.SetLength(0); output.Position = 0;
-        using (var writer = new Utf8JsonWriter(output))
+        output.SetLength(0);
+        using var writer = new Utf8JsonWriter(output);
+        ResponseJson.BeginData(writer, command, arguments);
+        writer.WriteStartObject("doctor");
+        writer.WriteNumber("failures", report.Failures);
+        writer.WriteNumber("warnings", report.Warnings);
+        writer.WriteStartArray("checks");
+        foreach (var check in report.Checks) WriteCheck(writer, check);
+        writer.WriteEndArray();
+        if (repair is not null) WriteRepair(writer, repair, arguments);
+        writer.WriteEndObject();
+        ResponseJson.EndData(writer, presentation, WireJsonContext.Default.DoctorProjectReviewPresentation);
+    }
+
+    private static void WriteCheck(Utf8JsonWriter writer, DoctorCheck check)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("section", check.Section);
+        writer.WriteString("status", check.Status);
+        writer.WriteString("label", check.Label);
+        writer.WriteString("value", check.Value);
+        writer.WriteString("detail", check.Detail);
+        writer.WriteStartArray("items");
+        foreach (var item in check.Items)
         {
-            writer.WriteStartObject(); writer.WriteNumber("schema_version", 1); writer.WriteBoolean("ok", true); writer.WriteString("command", command);
-            writer.WriteStartArray("arguments"); foreach (var argument in arguments) writer.WriteStringValue(argument); writer.WriteEndArray();
-            writer.WriteStartObject("data"); writer.WriteStartObject("doctor"); writer.WriteNumber("failures", report.Failures); writer.WriteNumber("warnings", report.Warnings);
-            writer.WriteStartArray("checks");
-            foreach (var check in report.Checks)
-            {
-                writer.WriteStartObject(); writer.WriteString("section", check.Section); writer.WriteString("status", check.Status); writer.WriteString("label", check.Label);
-                writer.WriteString("value", check.Value); writer.WriteString("detail", check.Detail); writer.WriteStartArray("items");
-                foreach (var item in check.Items) { writer.WriteStartObject(); writer.WriteString("Status", item.Status); writer.WriteString("Text", item.Text); writer.WriteEndObject(); }
-                writer.WriteEndArray(); writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            if (repair is not null)
-            {
-                writer.WriteStartObject("repair"); writer.WriteBoolean("applied", repair.Applied); writer.WriteBoolean("dry_run", dryRun);
-                writer.WriteBoolean("preview", !repair.Applied && !approved && !dryRun);
-                writer.WriteBoolean("packwiz_installed", repair.PackwizInstalled); writer.WriteString("packwiz_path", repair.PackwizPath);
-                writer.WriteBoolean("configuration_updated", repair.ConfigurationUpdated);
-                writer.WriteBoolean("project_applied", repair.Project?.Applied == true);
-                writer.WriteNumber("change_count", repair.Project?.Changes.Length ?? 0); writer.WriteStartArray("changes");
-                if (repair.Project is not null) foreach (var change in repair.Project.Changes)
-                { writer.WriteStartObject(); writer.WriteString("kind", change.Before is null ? "add" : change.After is null ? "remove" : "change"); writer.WriteString("path", change.Path); writer.WriteEndObject(); }
-                writer.WriteEndArray();
-                writer.WriteNumber("diagnostics_omitted", Math.Max(0, repair.Diagnostics.Length - 15));
-                writer.WriteStartArray("diagnostics");
-                foreach (var diagnostic in repair.Diagnostics.OrderByDescending(value => value.RetainedEvidence).Take(15))
-                {
-                    writer.WriteStartObject(); writer.WriteString("code", diagnostic.Code); writer.WriteString("path", diagnostic.Path);
-                    writer.WriteString("message", diagnostic.Message[..Math.Min(2048, diagnostic.Message.Length)]);
-                    writer.WriteString("details", diagnostic.Details is null ? null : diagnostic.Details[..Math.Min(65536, diagnostic.Details.Length)]);
-                    writer.WriteBoolean("retained_evidence", diagnostic.RetainedEvidence);
-                    writer.WriteBoolean("truncated", diagnostic.Message.Length > 2048 || diagnostic.Details?.Length > 65536);
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndArray(); writer.WriteEndObject();
-            }
-            writer.WriteEndObject(); writer.WriteEndObject();
-            if (presentation is not null)
-            {
-                writer.WritePropertyName("presentation");
-                JsonSerializer.Serialize(writer, presentation, WireJsonContext.Default.DoctorProjectReviewPresentation);
-            }
+            // Nested item keys in protocol 1 are case-sensitive.
+            writer.WriteStartObject();
+            writer.WriteString("Status", item.Status);
+            writer.WriteString("Text", item.Text);
             writer.WriteEndObject();
         }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteRepair(Utf8JsonWriter writer, DoctorRepairResult repair, string[] arguments)
+    {
+        bool approved = arguments.Contains("--yes", StringComparer.OrdinalIgnoreCase);
+        bool dryRun = arguments.Contains("--dry-run", StringComparer.OrdinalIgnoreCase);
+        writer.WriteStartObject("repair");
+        writer.WriteBoolean("applied", repair.Applied);
+        writer.WriteBoolean("dry_run", dryRun);
+        writer.WriteBoolean("preview", !repair.Applied && !approved && !dryRun);
+        writer.WriteBoolean("packwiz_installed", repair.PackwizInstalled);
+        writer.WriteString("packwiz_path", repair.PackwizPath);
+        writer.WriteBoolean("configuration_updated", repair.ConfigurationUpdated);
+        writer.WriteBoolean("project_applied", repair.Project?.Applied == true);
+        writer.WriteNumber("change_count", repair.Project?.Changes.Length ?? 0);
+        writer.WriteStartArray("changes");
+        if (repair.Project is { } project)
+        {
+            foreach (var change in project.Changes)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("kind", change.Before is null ? "add" : change.After is null ? "remove" : "change");
+                writer.WriteString("path", change.Path);
+                writer.WriteEndObject();
+            }
+        }
+        writer.WriteEndArray();
+
+        const int maximumDiagnostics = 15;
+        writer.WriteNumber("diagnostics_omitted", Math.Max(0, repair.Diagnostics.Length - maximumDiagnostics));
+        writer.WriteStartArray("diagnostics");
+        foreach (var item in repair.Diagnostics.OrderByDescending(value => value.RetainedEvidence).Take(maximumDiagnostics))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("code", item.Code);
+            writer.WriteString("path", item.Path);
+            writer.WriteString("message", item.Message[..Math.Min(2048, item.Message.Length)]);
+            writer.WriteString("details", item.Details is null ? null : item.Details[..Math.Min(65536, item.Details.Length)]);
+            writer.WriteBoolean("retained_evidence", item.RetainedEvidence);
+            writer.WriteBoolean("truncated", item.Message.Length > 2048 || item.Details?.Length > 65536);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
     }
 }

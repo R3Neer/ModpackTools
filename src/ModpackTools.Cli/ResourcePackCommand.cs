@@ -1,9 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using ModpackTools.Core;
-using ModpackTools.Core.Data;
-using ModpackTools.Core.Inventory;
-using ModpackTools.Core.Projects;
 using ModpackTools.Core.Resolution;
 using ModpackTools.Core.Transactions;
 
@@ -39,15 +36,6 @@ internal static class ResourcePackCommand
             configurationDirectory, state, DateTimeOffset.UtcNow, cancellation: cancellation, prepareOutput: Prepare).ConfigureAwait(false);
         return output.Finish(result);
         ValueTask Prepare(TransactionPreview<ResourcePackOperationResult> preview, CancellationToken token)
-            => output.PrepareAsync(preview, token, dryRun ? null : Rows(preview.Result.Resources));
-    }
-    internal static PublicInventoryItem[] Rows(ResourcePackView view)
-    {
-        var rows = new List<PublicInventoryItem>(view.Active.Length + view.Inactive.Length);
-        foreach (var item in view.Active) rows.Add(new(null, item.Id, item.Name.Length == 0 ? null : item.Name, "resourcepack", null,
-            item.Source.ToString().ToLowerInvariant(), item.Filename, null, false, "active", item.Priority, null));
-        foreach (var item in view.Inactive) rows.Add(new(null, item.Id, item.Name.Length == 0 ? null : item.Name, "resourcepack", item.Side,
-            item.Source.ToString().ToLowerInvariant(), item.Filename, item.Category, item.Pinned ?? false, "inactive", null, item.VersionId));
-        return [.. rows];
+            => output.PrepareAsync(preview, token, dryRun ? null : PublicInventoryItem.Resources(preview.Result.Resources));
     }
 }

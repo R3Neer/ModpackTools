@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -33,7 +34,7 @@ minecraft = "1.20.1"
     (path / "private.txt").write_text("exclude me")
 
 
-def verify(exe, root, supplied_tool, contracts):
+def verify(exe, root, supplied_tool, contracts, compare_host):
     config = root / "config"
     packs = root / "My packs Ω"
     project = packs / "Fixture with spaces"
@@ -73,6 +74,10 @@ def verify(exe, root, supplied_tool, contracts):
     checks = invoke("doctor")["data"]["doctor"]["checks"]
     assert any(row["section"] == "PACKWIZ" and row["status"] == "pass" for row in checks), checks
     assert any(row["label"] == "R3CLI" and row["status"] == "pass" for row in checks), checks
+
+    if compare_host is not None:
+        subprocess.run([sys.executable, Path(__file__).with_name("compare_workspace.py"),
+                        exe, compare_host, tool], check=True, timeout=360)
 
     if contracts is not None:
         subprocess.run([contracts, "--verify-project-creation"], check=True, timeout=90)
@@ -184,6 +189,7 @@ if __name__ == "__main__":
     parser.add_argument("executable", type=lambda value: Path(value).resolve())
     parser.add_argument("--packwiz", type=lambda value: Path(value).resolve())
     parser.add_argument("--contracts", type=lambda value: Path(value).resolve())
+    parser.add_argument("--compare-host", type=lambda value: Path(value).resolve(strict=True))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ModpackTools native ") as folder:
-        verify(args.executable, Path(folder).resolve(), args.packwiz, args.contracts)
+        verify(args.executable, Path(folder).resolve(), args.packwiz, args.contracts, args.compare_host)

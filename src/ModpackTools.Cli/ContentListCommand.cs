@@ -1,13 +1,9 @@
-using System.Collections.Immutable;
 using System.Text.Json;
 using ModpackTools.Core;
-using ModpackTools.Core.Artifacts;
-using ModpackTools.Core.Data;
 using ModpackTools.Core.Diagnostics;
 using ModpackTools.Core.Graph;
 using ModpackTools.Core.Inventory;
 using ModpackTools.Core.Projects;
-using ModpackTools.Core.Versions;
 
 namespace ModpackTools.Cli;
 
@@ -40,100 +36,67 @@ internal static class ContentListCommand
         cancellation.ThrowIfCancellationRequested();
         InventoryReferenceCache.Write(configurationDirectory, view, now);
         var health = await ProjectHealth.ReadAsync(project, configurationDirectory, now, values.ContainsKey("verify"), cancellation: cancellation).ConfigureAwait(false);
+        var selectedProject = PublicProject.From(project);
         using var output = new NativeOutputBuffer("Content list", "use narrower content filters");
         using (var writer = new Utf8JsonWriter(output, new() { MaxDepth = 256 }))
         {
-            writer.WriteStartObject(); writer.WriteNumber("schema_version", 1); writer.WriteBoolean("ok", true);
-            writer.WriteString("command", call.Name); Strings(writer, "arguments", call.Arguments);
-            writer.WriteStartObject("data"); writer.WritePropertyName("project");
-            JsonSerializer.Serialize(writer, PublicProject.From(project), WireJsonContext.Default.PublicProject);
-            writer.WriteStartObject("summary"); writer.WriteNumber("mods", inventory.Mods.Length);
+            ResponseJson.BeginData(writer, call.Name, call.Arguments);
+            writer.WritePropertyName("project");
+            JsonSerializer.Serialize(writer, selectedProject, WireJsonContext.Default.PublicProject);
+            writer.WriteStartObject("summary");
+            writer.WriteNumber("mods", inventory.Mods.Length);
             writer.WriteNumber("resources_enabled", inventory.ResourceView.Active.Length);
-            writer.WriteNumber("resources_disabled", inventory.ResourceView.Inactive.Length); writer.WriteNumber("shaders", inventory.Shaders.Length); writer.WriteEndObject();
-            writer.WriteStartObject("health"); Issues(writer, "errors", health.Report.Errors);
-            Issues(writer, "warnings", health.Report.Warnings); Issues(writer, "unknown", health.Report.Unknown); writer.WriteEndObject();
-            writer.WriteStartObject("inventory"); Strings(writer, "filters", view.Selection.Filters);
-            Strings(writer, "included_types", view.Selection.IncludedTypes.Select(Kind));
-            writer.WriteNumber("total_matches", view.Selection.TotalMatches); writer.WriteStartArray("items");
-            foreach (var item in view.Mods) Physical(writer, item, "");
-            foreach (var item in view.ActiveResources)
-            {
-                var row = item.Item;
-                Item(writer, item.Number, row.Id, row.Name, "resourcepack", null, row.Source.ToString().ToLowerInvariant(), row.Filename,
-                    null, false, "active", row.Priority, null);
-            }
-            foreach (var item in view.InactiveResources) Physical(writer, item, "inactive");
-            foreach (var item in view.Shaders) Physical(writer, item, "");
-            writer.WriteEndArray(); writer.WriteEndObject();
-            // The released machine contract also captures the resource renderer's
-            // selected rows, including its conditional empty-section behavior.
-            if (view.Selection.TotalMatches != 0 && view.Selection.IncludedTypes.Contains(ContentKind.ResourcePack) &&
-                (view.Selection.Filters.IsEmpty || view.ActiveResources.Length + view.InactiveResources.Length != 0))
-            {
-                writer.WriteStartArray("resource_packs");
-                foreach (var item in view.ActiveResources)
-                {
-                    var row = item.Item;
-                    Item(writer, item.Number, row.Id, row.Name, "resourcepack", null, row.Source.ToString().ToLowerInvariant(), row.Filename,
-                        null, false, "active", row.Priority, null);
-                }
-                foreach (var item in view.InactiveResources) Physical(writer, item, "inactive");
-                writer.WriteEndArray();
-            }
+            writer.WriteNumber("resources_disabled", inventory.ResourceView.Inactive.Length);
+            writer.WriteNumber("shaders", inventory.Shaders.Length);
             writer.WriteEndObject();
-            if (call.IncludePresentation)
-            {
-                writer.WritePropertyName("presentation");
-                JsonSerializer.Serialize(writer, new InventoryPresentation("inventory", InventoryPresentation.Group(view),
-                    [.. HealthDisplay.Read(health.Report, false, new(), compact: true)]), WireJsonContext.Default.InventoryPresentation);
-            }
-            writer.WriteEndObject();
+            ResponseJson.Health(writer, health.Report);
+            Inventory(writer, view);
+            var presentation = call.IncludePresentation ? new InventoryPresentation("inventory",
+                InventoryPresentation.Group(view), [.. HealthDisplay.Read(health.Report, false, new(), compact: true)]) : null;
+            ResponseJson.EndData(writer, presentation, WireJsonContext.Default.InventoryPresentation);
         }
         cancellation.ThrowIfCancellationRequested();
-        return output.Finish(new InventoryView(PublicProject.From(project), view, health.Report));
+        return output.Finish(new InventoryView(selectedProject, view, health.Report));
     }
 
-    private static string Kind(ContentKind kind) => kind switch
-    { ContentKind.Mod => "mod", ContentKind.ResourcePack => "resourcepack", ContentKind.ShaderPack => "shaderpack", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+    private static void Inventory(Utf8JsonWriter writer, NumberedInventorySelection view)
+    {
+        writer.WriteStartObject("inventory");
+        Strings(writer, "filters", view.Selection.Filters);
+        Strings(writer, "included_types", view.Selection.IncludedTypes.Select(PublicInventoryItem.TypeName));
+        writer.WriteNumber("total_matches", view.Selection.TotalMatches);
+        writer.WriteStartArray("items");
+        foreach (var item in view.Mods) WriteItem(writer, PublicInventoryItem.From(item.Item, number: item.Number));
+        Resources(writer, view);
+        foreach (var item in view.Shaders) WriteItem(writer, PublicInventoryItem.From(item.Item, number: item.Number));
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+
+        // Protocol 1 also projects the selected resource rows in their own section.
+        if (view.Selection.TotalMatches != 0 && view.Selection.IncludedTypes.Contains(ContentKind.ResourcePack) &&
+            (view.Selection.Filters.IsEmpty || view.ActiveResources.Length + view.InactiveResources.Length != 0))
+        {
+            writer.WriteStartArray("resource_packs");
+            Resources(writer, view);
+            writer.WriteEndArray();
+        }
+    }
+
+    private static void Resources(Utf8JsonWriter writer, NumberedInventorySelection view)
+    {
+        foreach (var item in view.ActiveResources)
+            WriteItem(writer, PublicInventoryItem.From(item.Item, item.Number));
+        foreach (var item in view.InactiveResources)
+            WriteItem(writer, PublicInventoryItem.From(item.Item, "inactive", item.Number));
+    }
+
+    private static void WriteItem(Utf8JsonWriter writer, PublicInventoryItem item) =>
+        JsonSerializer.Serialize(writer, item, WireJsonContext.Default.PublicInventoryItem);
+
     private static void Strings(Utf8JsonWriter writer, string name, IEnumerable<string> values)
-    { writer.WriteStartArray(name); foreach (var value in values) writer.WriteStringValue(value); writer.WriteEndArray(); }
-    private static void Physical(Utf8JsonWriter writer, NumberedPhysical value, string? state)
-    {
-        var row = value.Item;
-        Item(writer, value.Number, row.Id, row.Name, Kind(row.Kind), row.Side, row.Source.ToString().ToLowerInvariant(), row.Filename,
-            row.Category, row.Pinned ?? false, state, null, row.VersionId);
-    }
-    private static void Item(Utf8JsonWriter writer, int? number, string id, string name, string kind, string? side, string source,
-        string? filename, string? category, bool pinned, string? state, int? priority, string? version)
-    {
-        writer.WriteStartObject(); if (number is { } n) writer.WriteNumber("number", n); else writer.WriteNull("number");
-        writer.WriteString("id", id); writer.WriteString("name", name.Length == 0 ? null : name); writer.WriteString("type", kind);
-        writer.WriteString("side", side); writer.WriteString("source", source); writer.WriteString("filename", filename);
-        writer.WriteString("category", category); writer.WriteBoolean("pinned", pinned); writer.WriteString("state", state);
-        if (priority is { } p) writer.WriteNumber("priority", p); else writer.WriteNull("priority");
-        writer.WriteString("version_id", version); writer.WriteNull("project_id"); writer.WriteNull("slug"); writer.WriteEndObject();
-    }
-    internal static void Issues(Utf8JsonWriter writer, string name, ImmutableArray<GraphIssue> issues)
     {
         writer.WriteStartArray(name);
-        foreach (var issue in issues)
-        {
-            writer.WriteStartObject(); writer.WriteString("Key", issue.Key); writer.WriteString("Code", issue.Code);
-            writer.WriteString("Owner", issue.Owner); writer.WriteString("OwnerName", issue.OwnerName);
-            writer.WritePropertyName("Requirement");
-            if (issue.Requirement is { } requirement) Requirement(writer, requirement);
-            else if (issue.WarningRequirement is { } warning) writer.WriteStringValue(warning); else writer.WriteNullValue();
-            writer.WriteString("Side", issue.Side); writer.WriteString("Severity", issue.Severity); writer.WriteString("Message", issue.Message); writer.WriteEndObject();
-        }
+        foreach (var value in values) writer.WriteStringValue(value);
         writer.WriteEndArray();
-    }
-    private static void Requirement(Utf8JsonWriter writer, ManifestRequirement value)
-    {
-        writer.WriteStartObject(); writer.WriteString("Target", value.Target); writer.WritePropertyName("Range"); writer.WriteRawValue(value.Constraint.PublicJson);
-        writer.WriteString("Kind", value.Kind); writer.WriteString("Side", value.Side); writer.WriteString("Scope", value.Scope);
-        writer.WriteBoolean("Maven", value.Scheme == VersionScheme.Maven); writer.WriteString("Source", value.Source); writer.WriteString("SuggestedVersionId", value.SuggestedVersionId);
-        writer.WriteStartArray("Any"); if (!value.Any.IsDefault) foreach (var child in value.Any) Requirement(writer, child); writer.WriteEndArray();
-        writer.WriteStartArray("All"); if (!value.All.IsDefault) foreach (var child in value.All) Requirement(writer, child); writer.WriteEndArray();
-        writer.WritePropertyName("Unless"); if (value.Unless is { } unless) Requirement(writer, unless); else writer.WriteNullValue(); writer.WriteEndObject();
     }
 }
