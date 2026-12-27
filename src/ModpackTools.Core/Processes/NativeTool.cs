@@ -9,6 +9,10 @@ public sealed record NativeToolResult(int? ExitCode, string Stdout, string Stder
 
 public static partial class NativeTool
 {
+    /// <summary>Opts this Linux host into reaping orphaned children from its owned tool groups.</summary>
+    /// <remarks>Call in the invoking host before starting any tools. This changes Linux process-wide orphan adoption.</remarks>
+    public static bool TryEnableLinuxChildReaping() => UnixChildReaper.TryEnable();
+
     public static async Task<NativeToolResult> RunAsync(string executable, IReadOnlyList<string> arguments, string directory,
         string nativeHost, NativeToolLimits? limits = null, CancellationToken cancellation = default,
         IReadOnlyDictionary<string, string?>? environment = null)

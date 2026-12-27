@@ -14,7 +14,7 @@ public static partial class NativeTool
 
         using var deadline = new CancellationTokenSource(limits.TimeoutMilliseconds);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
-        bool started = false;
+        int pid = 0;
         int group = 0;
         Task<byte[]>? stderr = null;
         Task<int>? trailer = null;
@@ -24,15 +24,15 @@ public static partial class NativeTool
 
         try
         {
-            try { started = process.Start(); }
+            try { pid = UnixChildReaper.Start(process); }
             catch (Win32Exception error) { throw Error("ProcessStartFailed", "Native helper could not start", process.StartInfo.FileName, error.Message); }
-            if (!started) throw Error("ProcessStartFailed", "Native helper did not start", process.StartInfo.FileName);
+            if (pid == 0) throw Error("ProcessStartFailed", "Native helper did not start", process.StartInfo.FileName);
 
             var commands = process.StandardInput.BaseStream;
             var response = process.StandardOutput.BaseStream;
             stderr = CaptureErrorAsync(process.StandardError.BaseStream);
             await UnixToolHost.StartWorkerAsync(commands, response, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
-            group = process.Id;
+            group = pid;
             await UnixToolHost.WriteFrameAsync(commands, payload, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
             int maximum = checked(limits.MaximumOutputBytes * 6 + 65536);
             var bytes = await UnixToolHost.ReadFrameAsync(response, maximum, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
@@ -53,7 +53,7 @@ public static partial class NativeTool
         { failure = Error("ProcessIoFailed", "Native tool protocol IO failed", executable, error.Message); }
         finally
         {
-            if (started)
+            if (pid != 0)
             {
                 using var cleanup = new CancellationTokenSource(limits.CleanupMilliseconds);
                 if (trailer is null) stop.Cancel();
@@ -62,8 +62,16 @@ public static partial class NativeTool
                     process.CloseInputLease();
                     if (group == 0 && !process.HasExited) process.Kill(entireProcessTree: false);
                     await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
-                    while (group != 0 && !UnixProcessGroup.IsQuiescent(group))
-                        await Task.Delay(10, cleanup.Token).ConfigureAwait(false);
+                    if (group != 0)
+                    {
+                        _ = UnixChildReaper.ReapAvailable(process, group);
+                        while (!UnixProcessGroup.IsQuiescent(group))
+                        {
+                            await Task.Delay(10, cleanup.Token).ConfigureAwait(false);
+                            _ = UnixChildReaper.ReapAvailable(process, group);
+                        }
+                        await UnixChildReaper.DrainAsync(process, group, cleanup.Token).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception error) when (error is DomainException or OperationCanceledException or Win32Exception
                     or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -86,7 +94,11 @@ public static partial class NativeTool
                 {
                     failure ??= drainFailure ?? Error("ProcessIoFailed", "Native helper output could not be read", process.StartInfo.FileName, error.Message);
                 }
-                finally { stop.Cancel(); }
+                finally
+                {
+                    UnixChildReaper.Unregister(process, pid);
+                    stop.Cancel();
+                }
             }
         }
 

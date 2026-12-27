@@ -30,16 +30,33 @@ internal static partial class UnixProcessGroup
     internal static bool IsQuiescent(int group)
     {
         if (group <= 1) throw new ArgumentOutOfRangeException(nameof(group));
+        if (IsMissing(group)) return true;
+        if (!OperatingSystem.IsLinux()) return false;
+
+        // A live kernel group followed by an empty proc scan is inconclusive.
+        // Confirm only-dead membership twice, or confirm that the group is gone.
+        var observed = ReadLinuxGroup(group);
+        if (observed == LinuxGroupState.Active) return false;
+        if (observed == LinuxGroupState.OnlyDead && ReadLinuxGroup(group) == LinuxGroupState.OnlyDead) return true;
+        return IsMissing(group);
+    }
+
+    private static bool IsMissing(int group)
+    {
         if (Signal(-group, 0) != 0)
         {
             if (Marshal.GetLastPInvokeError() == NoSuchProcess) return true;
             throw Failure("Native tool process group could not be checked");
         }
 
-        if (!OperatingSystem.IsLinux()) return false;
+        return false;
+    }
 
+    private static LinuxGroupState ReadLinuxGroup(int group)
+    {
         // Container init processes do not always reap orphans. A zombie can keep
         // a Linux group visible to kill(0) but cannot access the staging directory.
+        bool seen = false;
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out _)) continue;
@@ -51,10 +68,14 @@ internal static partial class UnixProcessGroup
             var fields = stat[(commandEnd + 2)..].Split(' ', 4, StringSplitOptions.RemoveEmptyEntries);
             if (fields.Length != 4 || !int.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int processGroup))
                 throw new IOException("Invalid Linux process group stat");
-            if (processGroup == group && fields[0] is not ("Z" or "X" or "x")) return false;
+            if (processGroup != group) continue;
+            seen = true;
+            if (fields[0] is not ("Z" or "X" or "x")) return LinuxGroupState.Active;
         }
-        return true;
+        return seen ? LinuxGroupState.OnlyDead : LinuxGroupState.Unobserved;
     }
+
+    private enum LinuxGroupState { Unobserved, OnlyDead, Active }
 
     private static bool IsInSession(int group) => group > 1 && GetGroup() == group && GetSession(0) == group;
 

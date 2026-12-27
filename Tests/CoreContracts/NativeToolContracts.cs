@@ -130,6 +130,72 @@ internal static class NativeToolContracts
             NativeTool.RunAsync(executable, ["--tool-fixture", mode], directory, executable, limits, cancellation);
     }
 
+    internal static async Task VerifyChildReapingAsync()
+    {
+        Assert(OperatingSystem.IsLinux() && NativeTool.TryEnableLinuxChildReaping(), "test host became a Linux child subreaper");
+        var executable = Environment.ProcessPath!;
+        var root = Path.Combine(Path.GetTempPath(), "ModpackTools child reaping " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var unrelated = Process.Start(new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false, WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true,
+                ArgumentList = { "--tool-fixture", "both-fail" }
+            }) ?? throw new Exception("Unrelated control process did not start");
+
+            var baseline = (await RunDriverAsync(executable, root, "disabled")).Single();
+            Assert(ReadLinuxState(baseline.Guard) == ('Z', Environment.ProcessId), "unconfigured caller leaves a dead guard for its ancestor");
+            Assert(WaitForChild(-baseline.Group, 0, 1) == baseline.Guard, "test subreaper collected the unconfigured guard");
+
+            var enabled = await RunDriverAsync(executable, root, "enable");
+            Assert(enabled.Length == 6, "six concurrent tools finished");
+            foreach (var (group, guard) in enabled) AssertReaped(group, guard);
+
+            using var cancel = new CancellationTokenSource();
+            var cancelled = NativeTool.RunAsync(executable, ["--tool-fixture", "spawn-and-hang"], root, executable, cancellation: cancel.Token);
+            await AwaitFixtureAsync(root);
+            int cancelledGroup = ReadPid(root, "fixture-helper.pid");
+            int cancelledGuard = FindLinuxGuard(cancelledGroup, ReadPid(root, "fixture-parent.pid"));
+            cancel.Cancel();
+            await Fails(cancelled, "ModpackTools.Core.OperationCancelled");
+            await AssertStoppedAsync(root);
+            AssertReaped(cancelledGroup, cancelledGuard);
+
+            await unrelated.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert(unrelated.ExitCode == 7, "group reaping left the unrelated child's exit status available");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static async Task<(int Group, int Guard)[]> RunDriverAsync(string executable, string directory, string optIn)
+    {
+        using var driver = Process.Start(new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true,
+            ArgumentList = { "--tool-fixture", "child-reaping-driver", optIn }
+        }) ?? throw new Exception("Native reaping driver did not start");
+        var stdout = driver.StandardOutput.ReadToEndAsync();
+        var stderr = driver.StandardError.ReadToEndAsync();
+        try
+        {
+            await Task.WhenAll(stdout, stderr, driver.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(20));
+            Assert(driver.ExitCode == 0 && stderr.Result.Length == 0, "native reaping driver succeeded");
+            return stdout.Result.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Select(line =>
+            {
+                var ids = line.Split(' ');
+                return (int.Parse(ids[0], CultureInfo.InvariantCulture), int.Parse(ids[1], CultureInfo.InvariantCulture));
+            }).ToArray();
+        }
+        finally { if (!driver.HasExited) driver.Kill(entireProcessTree: false); }
+    }
+
+    private static void AssertReaped(int group, int guard)
+    {
+        Assert(ReadLinuxState(guard) is null, "opted-in caller collected its guard");
+        Assert(WaitForChild(-group, 0, 1) == -1 && Marshal.GetLastPInvokeError() == 10, "owned group left no adopted children");
+    }
+
     private static async Task VerifyAbruptDeathAsync(string executable, string directory, bool killHelper)
     {
         var start = new ProcessStartInfo(executable)
@@ -178,9 +244,7 @@ internal static class NativeToolContracts
             await AwaitFixtureAsync(directory);
             helper = ReadPid(directory, "fixture-helper.pid");
             int tool = ReadPid(directory, "fixture-parent.pid");
-            guard = Directory.EnumerateDirectories("/proc")
-                .Select(path => int.TryParse(Path.GetFileName(path), CultureInfo.InvariantCulture, out int pid) ? pid : 0)
-                .Single(pid => pid > 1 && pid != tool && ReadLinuxState(pid)?.Parent == helper);
+            guard = FindLinuxGuard(helper, tool);
 
             const int stop = 19; // SIGSTOP on Linux.
             Assert(Signal(helper, stop) == 0 && Signal(guard, stop) == 0, "both dedicated monitors were stopped for the fault injection");
@@ -215,6 +279,9 @@ internal static class NativeToolContracts
 
     [DllImport("libc", EntryPoint = "kill")]
     private static extern int Signal(int pid, int signal);
+
+    [DllImport("libc", EntryPoint = "waitpid", SetLastError = true)]
+    private static extern int WaitForChild(int pid, nint status, int flags);
 
     private static async Task Fails(Task<NativeToolResult> operation, string id)
     {
@@ -261,6 +328,10 @@ internal static class NativeToolContracts
         var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         return (fields[0][0], int.Parse(fields[1], CultureInfo.InvariantCulture));
     }
+
+    internal static int FindLinuxGuard(int helper, int tool) => Directory.EnumerateDirectories("/proc")
+        .Select(path => int.TryParse(Path.GetFileName(path), CultureInfo.InvariantCulture, out int pid) ? pid : 0)
+        .Single(pid => pid > 1 && pid != tool && ReadLinuxState(pid)?.Parent == helper);
 
     private static async Task WaitAsync(Func<bool> ready, string condition)
     {
