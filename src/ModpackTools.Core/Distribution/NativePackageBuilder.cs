@@ -30,7 +30,7 @@ public static class NativePackageBuilder
         foreach (var name in NativePackageManifest.PayloadPaths)
         {
             cancellation.ThrowIfCancellationRequested(); var path = sources[name]; WindowsProjectIdentity.GuardAncestors(path);
-            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+            using var input = TransactionFiles.OpenRead(path);
             WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 128L * 1024 * 1024, path, defaultStreamOnly: true);
             var maximum = NativePackageManifest.IsExecutable(name) ? 128L * 1024 * 1024
                 : name.EndsWith(".nu", StringComparison.Ordinal) ? 2L * 1024 * 1024 : name.EndsWith(".json", StringComparison.Ordinal) ? 8L * 1024 * 1024 : 1024 * 1024;
@@ -56,7 +56,7 @@ public static class NativePackageBuilder
                     foreach (var file in manifest.Files)
                     {
                         cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(sources[file.Path]);
-                        using var input = new FileStream(sources[file.Path], FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+                        using var input = TransactionFiles.OpenRead(sources[file.Path]);
                         WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, file.Length, file.Path, defaultStreamOnly: true);
                         var entry = archive.CreateEntry(file.Path, CompressionLevel.Optimal); entry.LastWriteTime = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
                         if (!OperatingSystem.IsWindows() && NativePackageManifest.IsExecutable(file.Path))
@@ -86,7 +86,7 @@ public static class NativePackageBuilder
                 try
                 {
                     WindowsProjectIdentity.GuardAncestors(stage);
-                    using (var input = new FileStream(stage, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    using (var input = TransactionFiles.OpenRead(stage))
                     {
                         WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 256L * 1024 * 1024, stage, defaultStreamOnly: true);
                         if (expectedHash is null || NativePackageArchive.Copy(input, Stream.Null, input.Length, CancellationToken.None) != expectedHash)

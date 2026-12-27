@@ -28,7 +28,7 @@ public static class NativeInstallationControl
             if (File.Exists(Path.Combine(controlRoot, "Nushell", "modpack.nu"))) throw Error("InvalidControl", "An initial control tree cannot contain an unpaired bootstrap", controlRoot);
             return null;
         }
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var stream = TransactionFiles.OpenRead(path);
         WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, MaximumControlBytes, path, defaultStreamOnly: true);
         if (stream.Length > MaximumControlBytes) throw Error("ControlLimit", "Installation control exceeds its byte quota", path);
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
@@ -182,7 +182,7 @@ public static class NativeInstallationControl
             {
                 WindowsProjectIdentity.GuardAncestors(leaf);
                 if (Path.GetFileName(leaf) != "modpack.nu" || !File.Exists(leaf)) throw Error("InvalidControl", "Installation control contains unknown contents", leaf);
-                using var stream = new FileStream(leaf, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var stream = TransactionFiles.OpenRead(leaf);
                 WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, MaximumControlBytes, leaf, defaultStreamOnly: true);
             }
             child.AssertCurrent();

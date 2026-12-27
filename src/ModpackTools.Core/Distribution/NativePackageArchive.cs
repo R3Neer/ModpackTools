@@ -48,7 +48,7 @@ public static class NativePackageArchive
     {
         var path = Path.Combine(directory, "package.json");
         WindowsProjectIdentity.GuardAncestors(path);
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var input = TransactionFiles.OpenRead(path);
         WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, 64 * 1024, path, defaultStreamOnly: true);
         if (input.Length > 64 * 1024) throw Error("ArchiveLimit", "Installed native manifest exceeds its byte quota", path);
         var bytes = new byte[checked((int)input.Length)];
@@ -75,7 +75,7 @@ public static class NativePackageArchive
         try
         {
             cancellation.ThrowIfCancellationRequested(); WindowsProjectIdentity.GuardAncestors(archivePath);
-            using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+            using var input = TransactionFiles.OpenRead(archivePath);
             WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, limits.MaximumArchiveBytes, archivePath);
             if (input.Length > limits.MaximumArchiveBytes) throw Error("ArchiveLimit", "Native archive exceeds its byte quota", archivePath);
             var archiveDigest = Copy(input, Stream.Null, input.Length, cancellation,
@@ -227,7 +227,7 @@ public static class NativePackageArchive
                     pending.Push(path); continue;
                 }
                 if (!files.TryGetValue(relative, out var file) || file is null || !seenFiles.Add(relative)) throw Error("StageChanged", "Package stage contains unknown or incomplete contents", path);
-                using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+                using var input = TransactionFiles.OpenRead(path);
                 WindowsProjectIdentity.AssertStreamBytes(input.SafeFileHandle, Limit(relative, limits), path, defaultStreamOnly: true);
                 if (input.Length != file.Length || file.Length > Limit(relative, limits) || file.Length > limits.MaximumExpandedBytes - completed)
                     throw Error("StageChanged", "Package stage file length changed or exceeds its quota", path);

@@ -20,7 +20,7 @@ internal static class NativeExecutableImage
     internal static void Verify(string path, bool requireExecutableMode)
     {
         WindowsProjectIdentity.GuardAncestors(path);
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var input = TransactionFiles.OpenRead(path);
         if (!OperatingSystem.IsWindows() && requireExecutableMode)
         {
             const UnixFileMode mask = UnixFileMode.UserExecute | UnixFileMode.SetUser | UnixFileMode.SetGroup;

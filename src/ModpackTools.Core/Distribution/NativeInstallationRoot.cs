@@ -39,7 +39,7 @@ public static class NativeInstallationRoot
     {
         using var identity = WindowsProjectIdentity.Open(root); identity.AssertDefaultStreamOnly();
         var path = Path.Combine(identity.Value.CanonicalRoot, "installation.json"); WindowsProjectIdentity.GuardAncestors(path);
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var stream = TransactionFiles.OpenRead(path);
         WindowsProjectIdentity.AssertStreamBytes(stream.SafeFileHandle, 32768, path, defaultStreamOnly: true);
         if (stream.Length > 32768) throw Error("InvalidOwner", "Installation owner exceeds its byte quota", path);
         var bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
